@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -32,19 +33,59 @@ constexpr size_t kTokenKindCount = 16;
 
 enum class LanguageId : uint8_t {
     PlainText = 0,
-    Cpp,
+    ActionScript,
+    AppleScript,
+    Asp,
+    BatchFile,
     C,
-    Python,
-    JavaScript,
-    TypeScript,
-    Json,
-    Markdown,
-    Rust,
-    Html,
-    Css,
-    Shell,
+    CSharp,
+    Cpp,
+    Clojure,
     CMake,
+    Css,
+    D,
+    Diff,
+    Dtd,
+    Erlang,
+    GitFormats,
+    Go,
+    GraphvizDot,
+    Groovy,
+    Haskell,
+    Html,
+    Java,
+    JavaScript,
+    Json,
+    LaTeX,
+    Lisp,
+    Lua,
+    Makefile,
+    Markdown,
+    Matlab,
+    ObjectiveC,
+    OCaml,
+    Pascal,
+    Perl,
+    Php,
+    Python,
+    R,
+    Rails,
+    Regex,
+    RestructuredText,
+    Ruby,
+    Rust,
+    Scala,
+    Shell,
+    Sql,
+    Tcl,
+    Textile,
+    Toml,
+    TypeScript,
+    Xml,
+    Yaml,
 };
+
+constexpr size_t kLanguageCount = 51;
 
 struct Token {
     uint32_t start = 0;  // UTF-8 byte offset within line
@@ -56,27 +97,36 @@ struct Token {
 
 enum class LexMode : uint8_t {
     Normal = 0,
-    BlockComment,       // /* ... */ or <!-- ... -->
-    RawString,          // C++ R"(...)" or Rust r#"..."#
-    TripleDoubleString, // Python """..."""
-    TripleSingleString, // Python '''...'''
-    TemplateString,     // JS/TS `...`
+    BlockComment,       // /* ... */, (* ... *), {- ... -}, <!-- ... -->, etc.
+    AltBlockComment,    // Secondary block comment (Pascal {...}, D /+...+/)
+    RawString,          // C++ R"(...)", C# @"..."
+    TripleDoubleString, // Python/Groovy/Scala/TOML """..."""
+    TripleSingleString, // Python/Groovy '''...'''
+    TemplateString,     // JS/TS/Go `...`
     MarkdownCodeFence,  // ``` ... ```
-    HtmlTag,            // Multiline HTML tag attributes
+    HtmlTag,            // Multiline HTML/XML/ASP/Rails/DTD tag
+    EmbeddedCode,       // Multiline <% ... %> (ASP/Rails) or <?php ... ?> (PHP)
 };
 
 struct LineState {
     LexMode mode = LexMode::Normal;
-    uint8_t depth = 0;   // Nested comment depth (Rust) or raw string '#' count
-    uint16_t extra = 0;  // Language-specific tag/delimiter hash
+    uint8_t depth = 0;   // Nested comment depth (Rust, Haskell, OCaml, Lisp, D)
+    uint16_t extra = 0;  // Language-specific delimiter/submode tag
 
     bool operator==(const LineState& other) const = default;
 };
 
-// Language metadata helpers
+// Language registry & metadata helpers (all 51 languages)
+std::span<const LanguageId> all_languages() noexcept; // sorted alphabetically by display name
 LanguageId detect_language(std::string_view filename_or_path);
 std::string_view language_name(LanguageId lang) noexcept;
-std::string_view language_comment_prefix(LanguageId lang) noexcept;
+std::string_view language_line_comment(LanguageId lang) noexcept;
+std::string_view language_extensions(LanguageId lang) noexcept;
+
+// Backward-compatible alias for language_line_comment
+inline std::string_view language_comment_prefix(LanguageId lang) noexcept {
+    return language_line_comment(lang);
+}
 
 // Fast incremental line-by-line stateful syntax highlighter.
 // Caches per-line tokens and end-of-line lexer state so edits re-highlight only affected lines.

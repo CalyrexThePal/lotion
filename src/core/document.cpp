@@ -1221,11 +1221,12 @@ void Document::move_lines_down() {
 }
 
 void Document::toggle_line_comment() {
-    std::string_view prefix = language_comment_prefix(language_);
+    std::string_view prefix = language_line_comment(language_);
     if (prefix.empty()) prefix = "//";
 
-    const bool is_block_wrap = (prefix == "<!--" || prefix == "/*");
-    const std::string_view suffix = (prefix == "<!--") ? " -->" : (prefix == "/*" ? " */" : "");
+    const bool is_block_wrap = (prefix == "<!--" || prefix == "/*" || prefix == "(*");
+    const std::string_view suffix =
+        (prefix == "<!--") ? " -->" : (prefix == "/*" ? " */" : (prefix == "(*" ? " *)" : ""));
 
     std::set<size_t> lines;
     for (const auto& c : cursors_) {
