@@ -50,6 +50,9 @@ ${CXX} -fobjc-arc \
     -o "${BUILD_DIR}/Lotion.app/Contents/MacOS/Lotion"
 
 cp "${ROOT_DIR}/src/platform/macos/Info.plist" "${BUILD_DIR}/Lotion.app/Contents/Info.plist"
+if [ -f "${ROOT_DIR}/src/platform/macos/lotion.icns" ]; then
+    cp "${ROOT_DIR}/src/platform/macos/lotion.icns" "${BUILD_DIR}/Lotion.app/Contents/Resources/lotion.icns"
+fi
 
 ${CXX} -std=c++20 ${OPT_FLAGS} -Wall -Wextra -Wpedantic \
     -I"${ROOT_DIR}/include" \
