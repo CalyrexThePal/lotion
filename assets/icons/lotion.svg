@@ -1,0 +1,24 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="clip1">
+      <rect x="24" y="24" width="464" height="464" rx="112"/>
+    </clipPath>
+    <clipPath id="bottleClip1">
+      <rect x="160" y="182" width="184" height="246" rx="54"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#clip1)">
+    <rect x="24" y="24" width="464" height="464" rx="112" fill="#1a1b26"/>
+    <rect x="238" y="114" width="28" height="42" rx="5" fill="#7aa2f7"/>
+    <path d="M208 98 C208 87 217 78 228 78 H320 C338 78 352 92 352 110 V120 C352 127 347 132 340 132 H330 C323 132 318 127 318 120 V112 H228 C217 112 208 105 208 98 Z" fill="#dce3ff"/>
+    <rect x="212" y="150" width="80" height="36" rx="11" fill="#414868"/>
+    <g clip-path="url(#bottleClip1)">
+      <rect x="160" y="182" width="184" height="246" rx="54" fill="#dce3ff"/>
+      <rect x="296" y="182" width="52" height="246" fill="#b4c0ea"/>
+      <path d="M154 304 C198 278 244 330 294 302 C316 290 336 290 354 300 V436 H154 V304 Z" fill="#7aa2f7"/>
+      <path d="M156 306 C200 282 244 332 294 304 C316 292 334 292 352 302" stroke="#7dcfff" stroke-width="8" stroke-linecap="round"/>
+      <rect x="186" y="210" width="14" height="186" rx="7" fill="#ffffff" fill-opacity="0.6"/>
+    </g>
+  </g>
+  <rect x="25.5" y="25.5" width="461" height="461" rx="110.5" stroke="#292e42" stroke-width="3"/>
+</svg>

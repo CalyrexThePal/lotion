@@ -8,6 +8,8 @@
     <string>Lotion</string>
     <key>CFBundleExecutable</key>
     <string>Lotion</string>
+    <key>CFBundleIconFile</key>
+    <string>lotion</string>
     <key>CFBundleIdentifier</key>
     <string>dev.lotion.editor</string>
     <key>CFBundleInfoDictionaryVersion</key>
