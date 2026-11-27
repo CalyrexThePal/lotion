@@ -47,6 +47,7 @@ constexpr DWORD kDwmwaTextColor = 36;
 constexpr UINT_PTR kTickTimerId = 1;
 constexpr UINT kAnimTimerMs = 16;   // ~60 Hz while animating
 constexpr UINT kIdleTimerMs = 500;  // Caret blink rate (~0% idle CPU)
+constexpr UINT kAppIconResourceId = 101; // Matches IDI_APPICON in lotion.rc
 
 const wchar_t* kWindowClassName = L"LotionEditorWindowClass";
 
@@ -284,6 +285,12 @@ public:
         }
 
         dpi_scale_ = query_window_dpi_scale(hwnd_);
+        if (icon_large_) {
+            SendMessageW(hwnd_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon_large_));
+        }
+        if (icon_small_) {
+            SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon_small_));
+        }
         titlebar_text_color_ = config.titlebar_text_color;
         set_dark_titlebar(config.dark_titlebar, config.titlebar_color);
 
@@ -563,6 +570,27 @@ private:
     }
 
     void register_window_class() {
+        icon_large_ = static_cast<HICON>(LoadImageW(
+            hinstance_,
+            MAKEINTRESOURCEW(kAppIconResourceId),
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXICON),
+            GetSystemMetrics(SM_CYICON),
+            LR_DEFAULTCOLOR | LR_SHARED));
+        if (!icon_large_) {
+            icon_large_ = LoadIconW(nullptr, IDI_APPLICATION);
+        }
+        icon_small_ = static_cast<HICON>(LoadImageW(
+            hinstance_,
+            MAKEINTRESOURCEW(kAppIconResourceId),
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON),
+            GetSystemMetrics(SM_CYSMICON),
+            LR_DEFAULTCOLOR | LR_SHARED));
+        if (!icon_small_) {
+            icon_small_ = icon_large_;
+        }
+
         static bool registered = false;
         if (registered) {
             return;
@@ -573,8 +601,8 @@ private:
         wc.lpfnWndProc = &Win32Window::wnd_proc;
         wc.hInstance = hinstance_;
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-        wc.hIconSm = LoadIconW(nullptr, IDI_APPLICATION);
+        wc.hIcon = icon_large_;
+        wc.hIconSm = icon_small_;
         wc.hbrBackground = nullptr;
         wc.lpszClassName = kWindowClassName;
         if (RegisterClassExW(&wc)) {
@@ -966,6 +994,8 @@ private:
 
     HINSTANCE hinstance_ = nullptr;
     HWND hwnd_ = nullptr;
+    HICON icon_large_ = nullptr;
+    HICON icon_small_ = nullptr;
     bool com_initialized_ = false;
     bool animation_active_ = false;
     bool tracking_mouse_leave_ = false;

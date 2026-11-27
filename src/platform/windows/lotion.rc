@@ -1,5 +1,8 @@
 #include <winver.h>
 
+#define IDI_APPICON 101
+IDI_APPICON ICON "lotion.ico"
+
 #if defined(_MSC_VER) || defined(LOTION_EMBED_MANIFEST)
 1 24 "lotion.manifest"
 #endif

@@ -67,6 +67,11 @@ if(WIN32)
         src/platform/windows/lotion.rc
     )
 
+    set_source_files_properties(src/platform/windows/lotion.rc
+        PROPERTIES OBJECT_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/windows/lotion.ico;${CMAKE_CURRENT_SOURCE_DIR}/src/platform/windows/lotion.manifest"
+    )
+
     add_executable(lotion WIN32
         src/main.cpp
         ${LOTION_PLATFORM_SOURCES}
@@ -108,14 +113,19 @@ elseif(APPLE)
         src/platform/macos/macos_renderer.mm
         src/platform/macos/macos_platform.mm
     )
+    set(LOTION_MACOS_ICON "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/macos/lotion.icns")
 
     add_executable(lotion MACOSX_BUNDLE
         src/main.cpp
         ${LOTION_PLATFORM_SOURCES}
+        ${LOTION_MACOS_ICON}
     )
 
     set_source_files_properties(${LOTION_PLATFORM_SOURCES}
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc"
+    )
+    set_source_files_properties("${LOTION_MACOS_ICON}"
+        PROPERTIES MACOSX_PACKAGE_LOCATION "Resources"
     )
 
     target_include_directories(lotion PRIVATE
@@ -169,6 +179,18 @@ elseif(UNIX)
         install(FILES src/platform/linux/lotion.desktop
                 DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
     endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/lotion.svg")
+        install(FILES assets/icons/lotion.svg
+                DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps"
+                RENAME lotion.svg)
+    endif()
+    foreach(_sz 16 24 32 48 64 128 256 512)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/lotion_${_sz}.png")
+            install(FILES "assets/icons/lotion_${_sz}.png"
+                    DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/${_sz}x${_sz}/apps"
+                    RENAME lotion.png)
+        endif()
+    endforeach()
 endif()
 
 # ---------------------------------------------------------------------------
