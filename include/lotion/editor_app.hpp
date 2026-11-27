@@ -26,6 +26,7 @@ struct AppLaunchOptions {
     bool word_wrap = false;
     bool open_palette = false;
     bool open_find = false;
+    bool language_picker = false;
     std::string initial_find_query;
     std::string screenshot_path;
     uint32_t width = 1280;
@@ -59,6 +60,7 @@ enum class PaletteMode : uint8_t {
     Commands,
     QuickOpen,
     GotoLine,
+    LanguageSelector,
 };
 
 struct CommandEntry {
@@ -77,6 +79,8 @@ struct PaletteItem {
     int score = 0;
     int command_index = -1;
     std::string file_path;
+    LanguageId language = LanguageId::PlainText;
+    bool is_active_item = false;
 };
 
 struct FindState {
@@ -144,6 +148,7 @@ struct LayoutMetrics {
     Rect status_cursor_btn{};
     Rect status_indent_btn{};
     Rect status_eol_btn{};
+    Rect status_language_btn{};
 };
 
 class EditorApp {
@@ -233,6 +238,7 @@ private:
     void replace_all_matches();
     void rebuild_palette_items();
     void execute_palette_selection();
+    int palette_max_visible_rows() const noexcept;
 
     // Input routing
     void handle_palette_key(const KeyEvent& ev);
