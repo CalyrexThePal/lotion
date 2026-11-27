@@ -7,7 +7,7 @@
     <key>CFBundleDisplayName</key>
     <string>Lotion</string>
     <key>CFBundleExecutable</key>
-    <string>lotion</string>
+    <string>Lotion</string>
     <key>CFBundleIdentifier</key>
     <string>dev.lotion.editor</string>
     <key>CFBundleInfoDictionaryVersion</key>
