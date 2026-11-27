@@ -1,6 +1,28 @@
-# Lotion
+<p align="center">
+  <img src="assets/icons/lotion.svg" alt="Lotion Silk Pump Logo" width="128" height="128" />
+</p>
 
-**Lotion** is an ultrafast, lightweight, cross-platform C++20 text editor inspired by Sublime Text and Notepad++, dressed in a sleek **Tokyo Night** UI.
+<h1 align="center">Lotion</h1>
+
+<p align="center">
+  <strong>An ultrafast, lightweight, cross-platform C++20 text editor with a sleek Tokyo Night UI.</strong><br/>
+  Inspired by Sublime Text &amp; Notepad++ &bull; Zero heavy frameworks &bull; 51 languages &bull; Native Win32 / X11 / Cocoa backends
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/tokyo-night-main.png" alt="Lotion Tokyo Night Main Editor" width="100%" />
+</p>
+
+## UI Previews
+
+| **51-Language Syntax Selector (`Ctrl+Shift+L`)** | **Multi-Language Syntax Highlighting (Tokyo Night)** |
+| :---: | :---: |
+| ![Lotion 51-Language Selector](assets/screenshots/language-selector.png) | ![Lotion Python Syntax Highlighting](assets/screenshots/python-tokyo-night.png) |
+
+<p align="center">
+  <strong>Tokyo Night Storm Theme (SQL)</strong><br/>
+  <img src="assets/screenshots/sql-tokyo-night-storm.png" alt="Lotion Tokyo Night Storm SQL" width="85%" />
+</p>
 
 ## Highlights
 
