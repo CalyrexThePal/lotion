@@ -1,0 +1,39 @@
+# Build directories
+build/
+build-*/
+out/
+bin/
+obj/
+*.exe
+*.obj
+*.o
+*.a
+*.lib
+*.pdb
+*.ilk
+*.exp
+*.dll
+*.so
+*.dylib
+*.app/
+
+# CMake / IDE
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+compile_commands.json
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.sln
+*.vcxproj*
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
