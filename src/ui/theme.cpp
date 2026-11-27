@@ -394,60 +394,103 @@ ThemeVariant parse_theme_variant(std::string_view name) noexcept {
 }
 
 Color language_accent_color(const Theme& theme, std::string_view ext_or_lang) noexcept {
+    // First check exact filename/extension detection across all 51 languages
+    const LanguageId detected = detect_language(ext_or_lang);
+    if (detected != LanguageId::PlainText) {
+        return language_accent_color(theme, detected);
+    }
+
+    // Fallback for display names or aliases passed directly
     const std::string key = to_lower_ascii(ext_or_lang);
-    if (key == ".cpp" || key == ".cc" || key == ".cxx" || key == ".hpp" || key == ".h" || key == ".c" ||
-        key == "c++" || key == "cpp" || key == "c/c++") {
-        return theme.ui.accent_blue;
+    for (LanguageId lang : all_languages()) {
+        if (to_lower_ascii(language_name(lang)) == key) {
+            return language_accent_color(theme, lang);
+        }
     }
-    if (key == ".py" || key == "python") {
-        return theme.ui.accent_yellow;
-    }
-    if (key == ".js" || key == ".jsx" || key == "javascript") {
-        return theme.ui.accent_yellow;
-    }
-    if (key == ".ts" || key == ".tsx" || key == "typescript") {
-        return theme.ui.accent_cyan;
-    }
-    if (key == ".rs" || key == "rust") {
-        return theme.ui.accent_orange;
-    }
-    if (key == ".json" || key == "json") {
-        return theme.ui.accent_teal;
-    }
-    if (key == ".md" || key == ".markdown" || key == "markdown") {
-        return theme.ui.accent_magenta;
-    }
-    if (key == ".html" || key == ".htm" || key == ".xml" || key == "html") {
-        return theme.ui.accent_red;
-    }
-    if (key == ".css" || key == ".scss" || key == "css") {
-        return theme.ui.accent_cyan;
-    }
-    if (key == ".sh" || key == ".bash" || key == ".zsh" || key == "shell" || key == "bash") {
-        return theme.ui.accent_green;
-    }
-    if (key == "cmakelists.txt" || key == ".cmake" || key == "cmake") {
-        return theme.ui.accent_teal;
-    }
+    if (key == "cpp" || key == "c/c++") return theme.ui.accent_blue;
+    if (key == "bash" || key == "shell") return theme.ui.accent_green;
     return theme.ui.fg_muted;
 }
 
 Color language_accent_color(const Theme& theme, LanguageId lang) noexcept {
     switch (lang) {
+        // Blue family: C-like & typed systems / diagramming
+        case LanguageId::C:
         case LanguageId::Cpp:
-        case LanguageId::C:          return theme.ui.accent_blue;
-        case LanguageId::Python:     return theme.ui.accent_yellow;
-        case LanguageId::JavaScript: return theme.ui.accent_yellow;
-        case LanguageId::TypeScript: return theme.ui.accent_cyan;
-        case LanguageId::Json:       return theme.ui.accent_teal;
-        case LanguageId::Markdown:   return theme.ui.accent_magenta;
-        case LanguageId::Rust:       return theme.ui.accent_orange;
-        case LanguageId::Html:       return theme.ui.accent_red;
-        case LanguageId::Css:        return theme.ui.accent_cyan;
-        case LanguageId::Shell:      return theme.ui.accent_green;
-        case LanguageId::CMake:      return theme.ui.accent_teal;
+        case LanguageId::CSharp:
+        case LanguageId::ActionScript:
+        case LanguageId::D:
+        case LanguageId::Pascal:
+        case LanguageId::GraphvizDot:
+            return theme.ui.accent_blue;
+
+        // Cyan family: Go, TypeScript, CSS, SQL, R, Lua
+        case LanguageId::Go:
+        case LanguageId::TypeScript:
+        case LanguageId::Css:
+        case LanguageId::Sql:
+        case LanguageId::R:
+        case LanguageId::Lua:
+            return theme.ui.accent_cyan;
+
+        // Yellow family: Python, JavaScript, Groovy, Batch, Perl
+        case LanguageId::Python:
+        case LanguageId::JavaScript:
+        case LanguageId::Groovy:
+        case LanguageId::BatchFile:
+        case LanguageId::Perl:
+            return theme.ui.accent_yellow;
+
+        // Orange family: Rust, Java, Objective-C, Matlab, OCaml, TOML, LaTeX
+        case LanguageId::Rust:
+        case LanguageId::Java:
+        case LanguageId::ObjectiveC:
+        case LanguageId::Matlab:
+        case LanguageId::OCaml:
+        case LanguageId::Toml:
+        case LanguageId::LaTeX:
+            return theme.ui.accent_orange;
+
+        // Red family: HTML, XML, DTD, Ruby, Rails, Scala, Erlang, Diff
+        case LanguageId::Html:
+        case LanguageId::Xml:
+        case LanguageId::Dtd:
+        case LanguageId::Ruby:
+        case LanguageId::Rails:
+        case LanguageId::Scala:
+        case LanguageId::Erlang:
+        case LanguageId::Diff:
+            return theme.ui.accent_red;
+
+        // Green family: Shell, Makefile, Clojure, YAML, Git Formats
+        case LanguageId::Shell:
+        case LanguageId::Makefile:
+        case LanguageId::Clojure:
+        case LanguageId::Yaml:
+        case LanguageId::GitFormats:
+            return theme.ui.accent_green;
+
+        // Magenta family: Markdown, Haskell, Lisp, PHP, Regex, RST, Textile, AppleScript
+        case LanguageId::Markdown:
+        case LanguageId::Haskell:
+        case LanguageId::Lisp:
+        case LanguageId::Php:
+        case LanguageId::Regex:
+        case LanguageId::RestructuredText:
+        case LanguageId::Textile:
+        case LanguageId::AppleScript:
+            return theme.ui.accent_magenta;
+
+        // Teal family: JSON, CMake, ASP, TCL
+        case LanguageId::Json:
+        case LanguageId::CMake:
+        case LanguageId::Asp:
+        case LanguageId::Tcl:
+            return theme.ui.accent_teal;
+
         case LanguageId::PlainText:
-        default:                     return theme.ui.fg_muted;
+        default:
+            return theme.ui.fg_muted;
     }
 }
 

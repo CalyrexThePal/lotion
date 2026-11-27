@@ -59,6 +59,15 @@ void draw_dot(Renderer& r, float cx, float cy, float diameter, Color color) {
     r.draw_rounded_rect(Rect{cx - rad, cy - rad, diameter, diameter}, rad, color);
 }
 
+// Draw a crisp vector checkmark centered at (cx, cy) — renders cleanly on all OSes.
+void draw_checkmark(Renderer& r, float cx, float cy, float size, Color color, float stroke = 1.75f) {
+    const Point p0{cx - size * 0.42f, cy + size * 0.02f};
+    const Point p1{cx - size * 0.10f, cy + size * 0.36f};
+    const Point p2{cx + size * 0.46f, cy - size * 0.34f};
+    r.draw_line(p0, p1, color, stroke);
+    r.draw_line(p1, p2, color, stroke);
+}
+
 // Returns a vertically centered single-line rect for crisp cross-backend text placement.
 Rect centered_text_rect(Rect container, float line_height, float pad_left = 0.0f, float pad_right = 0.0f) {
     const float y = container.y + std::floor((container.height - line_height) * 0.5f);
@@ -266,12 +275,13 @@ void EditorApp::compute_layout(Renderer& r) {
         layout_.find_card = Rect{};
     }
 
-    // Command Palette / Quick Open / Go to Line floating card
+    // Command Palette / Quick Open / Go to Line / Language Selector floating card
     if (palette_mode_ != PaletteMode::None) {
         const float card_w = std::min(580.0f, std::max(320.0f, vp.width - 64.0f));
+        const int max_vis = palette_max_visible_rows();
         const int visible_rows = (palette_mode_ == PaletteMode::GotoLine)
             ? 1
-            : std::min<int>(9, std::max<int>(1, static_cast<int>(palette_items_.size())));
+            : std::min<int>(max_vis, std::max<int>(1, static_cast<int>(palette_items_.size())));
         const float list_h = static_cast<float>(visible_rows) * layout_.palette_row_height + 10.0f;
         const float card_h = 52.0f + list_h;
         const float card_x = std::floor((vp.width - card_w) * 0.5f);
@@ -1121,15 +1131,34 @@ void EditorApp::render_palette_overlay(Renderer& r) {
         badge_text = ":";
         placeholder = "Go to line number (e.g. 42)...";
         badge_col = t.ui.accent_magenta;
+    } else if (palette_mode_ == PaletteMode::LanguageSelector) {
+        badge_text = "{}";
+        placeholder = "Select syntax language (51 languages)...";
+        badge_col = t.ui.accent_teal;
     }
 
-    const Rect badge_rect{in_box.x + 6.0f, in_box.y + 5.0f, 24.0f, in_box.height - 10.0f};
+    const Rect badge_rect{in_box.x + 6.0f, in_box.y + 5.0f, 26.0f, in_box.height - 10.0f};
     r.draw_rounded_rect(badge_rect, 4.0f, badge_col.with_alpha(38));
     r.draw_text_clipped(badge_text, centered_text_rect(badge_rect, last_ui_metrics_.line_height),
                         badge_col, FontRole::Bold, FontStyle::Bold, TextAlign::Center);
 
+    // Optional right-aligned count pill in LanguageSelector
+    float right_in_pad = 10.0f;
+    if (palette_mode_ == PaletteMode::LanguageSelector) {
+        const std::string cnt = palette_query_.empty()
+            ? (std::to_string(kLanguageCount) + " languages")
+            : (std::to_string(palette_items_.size()) + " / " + std::to_string(kLanguageCount));
+        const float cw = r.measure_text(cnt, FontRole::UI, FontStyle::Regular) + 12.0f;
+        const Rect cnt_rect{in_box.right() - cw - 6.0f, in_box.y + 5.0f, cw, in_box.height - 10.0f};
+        r.draw_rounded_rect(cnt_rect, 4.0f, t.ui.palette_bg);
+        r.draw_text_clipped(cnt, centered_text_rect(cnt_rect, last_ui_metrics_.line_height),
+                            t.ui.fg_muted, FontRole::UI, FontStyle::Regular, TextAlign::Center);
+        right_in_pad = cw + 14.0f;
+    }
+
     const Rect text_rect = centered_text_rect(
-        Rect{badge_rect.right() + 8.0f, in_box.y, std::max(0.0f, in_box.right() - badge_rect.right() - 16.0f), in_box.height},
+        Rect{badge_rect.right() + 8.0f, in_box.y,
+             std::max(0.0f, in_box.right() - badge_rect.right() - 8.0f - right_in_pad), in_box.height},
         last_ui_metrics_.line_height);
 
     if (palette_query_.empty()) {
@@ -1141,7 +1170,7 @@ void EditorApp::render_palette_overlay(Renderer& r) {
     // Input caret
     if (window_focused_ && caret_visible_) {
         const float tw = r.measure_text(palette_query_, FontRole::UI, FontStyle::Regular);
-        const float cx = std::min(in_box.right() - 8.0f, text_rect.x + tw + 1.0f);
+        const float cx = std::min(in_box.right() - right_in_pad, text_rect.x + tw + 1.0f);
         r.draw_rect(Rect{cx, in_box.y + 6.0f, 2.0f, in_box.height - 12.0f}, badge_col);
     }
 
@@ -1171,27 +1200,33 @@ void EditorApp::render_palette_overlay(Renderer& r) {
                             centered_text_rect(row, last_ui_metrics_.line_height, 12.0f, 12.0f),
                             t.ui.fg_muted, FontRole::UI, FontStyle::Italic, TextAlign::Left);
     } else {
-        const int max_vis = 9;
-        const int start_i = std::clamp(palette_scroll_, 0, std::max(0, static_cast<int>(palette_items_.size()) - 1));
-        const int end_i = std::min<int>(static_cast<int>(palette_items_.size()), start_i + max_vis);
+        const int max_vis = palette_max_visible_rows();
+        const int total_items = static_cast<int>(palette_items_.size());
+        const bool has_scrollbar = (total_items > max_vis);
+        const float sb_reserve = has_scrollbar ? 12.0f : 0.0f;
+        const int max_scroll = std::max(0, total_items - max_vis);
+        const int start_i = std::clamp(palette_scroll_, 0, max_scroll);
+        const int end_i = std::min<int>(total_items, start_i + max_vis);
+        const bool is_lang_mode = (palette_mode_ == PaletteMode::LanguageSelector);
 
         std::vector<TextRun> hl_runs;
         for (int idx = start_i; idx < end_i; ++idx) {
             const auto& item = palette_items_[static_cast<size_t>(idx)];
             const float ry = layout_.palette_list_rect.y + static_cast<float>(idx - start_i) * layout_.palette_row_height;
             const Rect row{layout_.palette_list_rect.x + 4.0f, ry + 1.0f,
-                           layout_.palette_list_rect.width - 8.0f, layout_.palette_row_height - 2.0f};
+                           layout_.palette_list_rect.width - 8.0f - sb_reserve, layout_.palette_row_height - 2.0f};
             const bool is_sel = (idx == palette_selected_);
             const bool is_hov = row.contains(mouse_pos_);
 
             if (is_sel) {
                 r.draw_rounded_rect(row, 5.0f, t.ui.palette_selected_bg);
-                r.draw_rect(Rect{row.x, row.y + 4.0f, 2.5f, row.height - 8.0f}, t.ui.accent_blue);
+                r.draw_rect(Rect{row.x, row.y + 4.0f, 2.5f, row.height - 8.0f},
+                            is_lang_mode ? t.ui.accent_teal : t.ui.accent_blue);
             } else if (is_hov) {
                 r.draw_rounded_rect(row, 5.0f, t.ui.palette_hover_bg);
             }
 
-            // Right-side shortcut pill (or file detail)
+            // Right-side shortcut pill (or file/extension detail)
             float right_edge = row.right() - 10.0f;
             if (!item.shortcut.empty()) {
                 const float sw = r.measure_text(item.shortcut, FontRole::UI, FontStyle::Regular) + 14.0f;
@@ -1208,9 +1243,20 @@ void EditorApp::render_palette_overlay(Renderer& r) {
                 right_edge = det.x - 10.0f;
             }
 
+            // Optional left checkmark + language accent dot in LanguageSelector
+            float label_x = row.x + 12.0f;
+            if (is_lang_mode) {
+                const float mid_y = row.y + row.height * 0.5f;
+                if (item.is_active_item) {
+                    draw_checkmark(r, row.x + 16.0f, mid_y, 9.5f, t.ui.accent_green, 1.85f);
+                }
+                draw_dot(r, row.x + 32.0f, mid_y, 6.5f, language_accent_color(t, item.language));
+                label_x = row.x + 44.0f;
+            }
+
             // Label with fuzzy-match highlighting via draw_text_runs
             const Rect lbl_rect = centered_text_rect(
-                Rect{row.x + 12.0f, row.y, std::max(0.0f, right_edge - (row.x + 12.0f)), row.height},
+                Rect{label_x, row.y, std::max(0.0f, right_edge - label_x), row.height},
                 last_ui_metrics_.line_height);
             r.push_clip(lbl_rect);
             hl_runs.clear();
@@ -1226,12 +1272,25 @@ void EditorApp::render_palette_overlay(Renderer& r) {
                     last_end = pos + 1;
                 }
             }
+            const Color base_fg = (is_sel || item.is_active_item) ? t.ui.fg_primary : t.ui.fg_secondary;
             r.draw_text_runs(item.label,
                              Point{lbl_rect.x, lbl_rect.y},
                              hl_runs,
                              FontRole::UI,
-                             is_sel ? t.ui.fg_primary : t.ui.fg_secondary);
+                             base_fg);
             r.pop_clip();
+        }
+
+        // Sleek scrollbar indicator when palette list exceeds visible rows (e.g. 51 languages)
+        if (has_scrollbar && max_scroll > 0) {
+            const float track_x = layout_.palette_list_rect.right() - 8.0f;
+            const float track_y = layout_.palette_list_rect.y + 3.0f;
+            const float track_h = std::max(20.0f, layout_.palette_list_rect.height - 6.0f);
+            const float thumb_ratio = std::clamp(static_cast<float>(max_vis) / static_cast<float>(total_items), 0.12f, 1.0f);
+            const float thumb_h = std::max(22.0f, track_h * thumb_ratio);
+            const float scroll_frac = static_cast<float>(start_i) / static_cast<float>(max_scroll);
+            const float thumb_y = track_y + scroll_frac * (track_h - thumb_h);
+            r.draw_rounded_rect(Rect{track_x, thumb_y, 5.0f, thumb_h}, 2.5f, t.ui.scrollbar_thumb_hover);
         }
     }
 
@@ -1311,10 +1370,33 @@ void EditorApp::render_status_bar(Renderer& r) {
     const std::string load_str = format_load_time(tab->doc.load_time_ms());
     push_right_pill(load_str, Color{0, 0, 0, 0}, t.ui.status_muted_fg);
 
-    // 2. Language mode badge
-    const std::string_view lang_str = language_name(tab->doc.language());
-    const Color lang_col = language_accent_color(t, tab->doc.language());
-    push_right_pill(lang_str, t.ui.status_mode_bg, lang_col, FontStyle::Bold);
+    // 2. Language mode badge (clickable -> opens Language Selector)
+    {
+        const std::string_view lang_str = language_name(tab->doc.language());
+        const Color lang_col = language_accent_color(t, tab->doc.language());
+        const float lw = r.measure_text(lang_str, FontRole::UI, FontStyle::Bold) + 32.0f;
+        if (right_x - lw >= min_right_x) {
+            const Rect rect{right_x - lw, sb.y + 3.0f, lw, sb.height - 6.0f};
+            layout_.status_language_btn = rect;
+            const bool lang_active = (palette_mode_ == PaletteMode::LanguageSelector);
+            const bool lang_hov = rect.contains(mouse_pos_);
+            const Color bg = lang_active
+                ? t.ui.accent_teal.with_alpha(45)
+                : (lang_hov ? t.ui.hover_bg : t.ui.status_mode_bg);
+            const Color border = lang_active ? t.ui.accent_teal : (lang_hov ? lang_col.with_alpha(150) : Color{0, 0, 0, 0});
+            r.draw_rounded_rect(rect, 4.0f, bg, border, border.a > 0 ? 1.0f : 0.0f);
+            draw_dot(r, rect.x + 9.0f, rect.y + rect.height * 0.5f, 5.5f, lang_col);
+            r.draw_text_clipped(lang_str,
+                                centered_text_rect(Rect{rect.x + 15.0f, rect.y, lw - 27.0f, rect.height},
+                                                   last_ui_metrics_.line_height),
+                                lang_col, FontRole::UI, FontStyle::Bold, TextAlign::Left);
+            draw_chevron(r, rect.right() - 8.0f, rect.y + rect.height * 0.5f, 2.8f, 1,
+                         lang_hov || lang_active ? t.ui.fg_primary : t.ui.fg_muted, 1.2f);
+            right_x = rect.x - 6.0f;
+        } else {
+            layout_.status_language_btn = Rect{};
+        }
+    }
 
     // 3. Encoding
     push_right_pill(tab->doc.encoding(), Color{0, 0, 0, 0}, t.ui.status_fg);

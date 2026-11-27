@@ -14,7 +14,7 @@ constexpr float kCodeLeftPad = 14.0f;
 constexpr float kCodeTopPad = 8.0f;
 constexpr double kCaretBlinkSeconds = 0.53;
 
-constexpr std::string_view kWelcomeCpp = R"LOTION(// Welcome to Lotion — Ultrafast C++20 Code Editor (Tokyo Night)
+constexpr std::string_view kWelcomeCpp = R"LOTION(// Welcome to Lotion — Ultrafast Multi-Language Editor (51 Syntaxes • Tokyo Night)
 #include <cstdint>
 #include <iostream>
 #include <string_view>
@@ -23,14 +23,15 @@ constexpr std::string_view kWelcomeCpp = R"LOTION(// Welcome to Lotion — Ultra
 namespace lotion {
 
 struct EditorMetrics {
-    uint64_t piece_count = 1;
+    uint64_t languages_supported = 51;
     double   load_time_ms = 0.08;
     bool     hardware_accelerated = true;
 };
 
 /*
- * Crafted for zero-latency editing, crisp HiDPI text,
- * and an authentic Tokyo Night visual experience.
+ * Crafted for zero-latency editing across 51 programming & markup languages
+ * (Python, Go, Rust, TypeScript, C/C++, SQL, YAML, Ruby, Diff, and more),
+ * crisp HiDPI text, and an authentic Tokyo Night visual experience.
  */
 class FastWorkspace {
 public:
@@ -39,14 +40,14 @@ public:
 
     void highlight_shortcuts() const {
         const std::vector<std::string_view> shortcuts = {
+            "Ctrl+Shift+L  -> Syntax / Language Selector (51 languages)",
             "Ctrl+Shift+P  -> Command Palette (switch themes, commands)",
             "Ctrl+P        -> Quick Open file in workspace",
             "Ctrl+F / H    -> Floating Find & Replace (Case / Word / Regex)",
             "Ctrl+D        -> Select next occurrence (Sublime multi-cursor)",
             "Ctrl+B        -> Toggle Explorer sidebar",
             "Ctrl+G        -> Go to line number",
-            "Ctrl+/        -> Toggle line comment",
-            "Ctrl+Shift+D  -> Duplicate active line"
+            "Ctrl+/        -> Toggle line comment (language-aware)"
         };
 
         for (size_t i = 0; i < shortcuts.size(); ++i) {
@@ -79,6 +80,11 @@ int main() {
 constexpr std::string_view kWelcomeConfigJson = R"LOTION({
   "editor": "lotion",
   "version": "1.0.0",
+  "syntax": {
+    "languages_supported": 51,
+    "selector_shortcut": "Ctrl+Shift+L",
+    "examples": ["Python", "Go", "Rust", "TypeScript", "C++", "SQL", "YAML", "Diff"]
+  },
   "theme": {
     "active": "Tokyo Night",
     "variants": [
@@ -201,6 +207,10 @@ bool EditorApp::start() {
         open_palette(PaletteMode::Commands);
     }
 
+    if (options_.language_picker) {
+        open_palette(PaletteMode::LanguageSelector);
+    }
+
     if (!options_.screenshot_path.empty()) {
         screenshot_frames_remaining_ = 2;
     }
@@ -278,6 +288,7 @@ void EditorApp::register_commands() {
 
     add("nav.goto_line", "Navigate", "Go to Line...", "Ctrl+G", [this]() { open_palette(PaletteMode::GotoLine); });
     add("nav.quick_open", "Navigate", "Quick Open File...", "Ctrl+P", [this]() { open_palette(PaletteMode::QuickOpen); });
+    add("syntax.set_language", "Syntax", "Set Language...", "Ctrl+Shift+L", [this]() { open_palette(PaletteMode::LanguageSelector); });
 
     add("edit.find", "Edit", "Find", "Ctrl+F", [this]() { open_find(false); });
     add("edit.replace", "Edit", "Find and Replace", "Ctrl+H", [this]() { open_find(true); });
@@ -828,6 +839,18 @@ void EditorApp::replace_all_matches() {
     request_redraw();
 }
 
+int EditorApp::palette_max_visible_rows() const noexcept {
+    if (palette_mode_ == PaletteMode::LanguageSelector) {
+        if (layout_.full.height > 200.0f) {
+            const float avail = layout_.full.height - layout_.tab_bar.height - layout_.status_bar.height - 110.0f;
+            const int fit = static_cast<int>(avail / layout_.palette_row_height);
+            return std::clamp(fit, 5, 13);
+        }
+        return 12;
+    }
+    return 9;
+}
+
 void EditorApp::rebuild_palette_items() {
     palette_items_.clear();
     palette_selected_ = 0;
@@ -838,11 +861,11 @@ void EditorApp::rebuild_palette_items() {
             const auto& cmd = commands_[i];
             const std::string label = cmd.category + ": " + cmd.title;
             if (palette_query_.empty()) {
-                palette_items_.push_back(PaletteItem{label, "", cmd.shortcut, {}, 0, static_cast<int>(i), ""});
+                palette_items_.push_back(PaletteItem{label, "", cmd.shortcut, {}, 0, static_cast<int>(i), "", LanguageId::PlainText, false});
             } else {
                 const FuzzyMatchResult fm = SearchEngine::fuzzy_match(palette_query_, label);
                 if (fm.matched) {
-                    palette_items_.push_back(PaletteItem{label, "", cmd.shortcut, fm.matched_indices, fm.score, static_cast<int>(i), ""});
+                    palette_items_.push_back(PaletteItem{label, "", cmd.shortcut, fm.matched_indices, fm.score, static_cast<int>(i), "", LanguageId::PlainText, false});
                 }
             }
         }
@@ -868,11 +891,11 @@ void EditorApp::rebuild_palette_items() {
             const auto& [label, full_path] = candidates[i];
             const std::string detail = full_path.empty() ? "open tab" : fs::path(full_path).parent_path().filename().string();
             if (palette_query_.empty()) {
-                palette_items_.push_back(PaletteItem{label, detail, "", {}, 0, full_path.empty() ? static_cast<int>(i) : -1, full_path});
+                palette_items_.push_back(PaletteItem{label, detail, "", {}, 0, full_path.empty() ? static_cast<int>(i) : -1, full_path, LanguageId::PlainText, false});
             } else {
                 const FuzzyMatchResult fm = SearchEngine::fuzzy_match(palette_query_, label);
                 if (fm.matched) {
-                    palette_items_.push_back(PaletteItem{label, detail, "", fm.matched_indices, fm.score, full_path.empty() ? static_cast<int>(i) : -1, full_path});
+                    palette_items_.push_back(PaletteItem{label, detail, "", fm.matched_indices, fm.score, full_path.empty() ? static_cast<int>(i) : -1, full_path, LanguageId::PlainText, false});
                 }
             }
             if (palette_items_.size() >= 100 && palette_query_.empty()) {
@@ -883,6 +906,45 @@ void EditorApp::rebuild_palette_items() {
             std::stable_sort(palette_items_.begin(), palette_items_.end(), [](const PaletteItem& a, const PaletteItem& b) {
                 return a.score > b.score;
             });
+        }
+    } else if (palette_mode_ == PaletteMode::LanguageSelector) {
+        const LanguageId active_lang = active_tab() ? active_tab()->doc.language() : LanguageId::PlainText;
+        int active_row = -1;
+
+        for (LanguageId lang : all_languages()) {
+            const std::string label(language_name(lang));
+            const std::string exts(language_extensions(lang));
+            const bool is_active = (lang == active_lang);
+
+            if (palette_query_.empty()) {
+                if (is_active) {
+                    active_row = static_cast<int>(palette_items_.size());
+                }
+                palette_items_.push_back(PaletteItem{label, exts, "", {}, 0, -1, "", lang, is_active});
+            } else {
+                const FuzzyMatchResult fm_name = SearchEngine::fuzzy_match(palette_query_, label);
+                if (fm_name.matched) {
+                    palette_items_.push_back(PaletteItem{label, exts, "", fm_name.matched_indices, fm_name.score + 50, -1, "", lang, is_active});
+                } else if (!exts.empty()) {
+                    const FuzzyMatchResult fm_ext = SearchEngine::fuzzy_match(palette_query_, exts);
+                    if (fm_ext.matched) {
+                        palette_items_.push_back(PaletteItem{label, exts, "", {}, fm_ext.score, -1, "", lang, is_active});
+                    }
+                }
+            }
+        }
+
+        if (!palette_query_.empty()) {
+            std::stable_sort(palette_items_.begin(), palette_items_.end(), [](const PaletteItem& a, const PaletteItem& b) {
+                return a.score > b.score;
+            });
+        } else if (active_row >= 0) {
+            palette_selected_ = active_row;
+            const int max_vis = palette_max_visible_rows();
+            const int max_scroll = std::max(0, static_cast<int>(palette_items_.size()) - max_vis);
+            if (palette_selected_ >= max_vis) {
+                palette_scroll_ = std::clamp(palette_selected_ - max_vis / 2, 0, max_scroll);
+            }
         }
     }
 }
@@ -924,6 +986,12 @@ void EditorApp::execute_palette_selection() {
         } else if (chosen.command_index >= 0 && chosen.command_index < static_cast<int>(tabs_.size())) {
             switch_tab(static_cast<size_t>(chosen.command_index));
         }
+    } else if (mode == PaletteMode::LanguageSelector) {
+        if (EditorTab* tab = active_tab()) {
+            tab->doc.set_language(chosen.language);
+            show_toast(std::string("Syntax: ") + std::string(language_name(chosen.language)));
+            request_redraw();
+        }
     }
 }
 
@@ -937,6 +1005,11 @@ void EditorApp::on_key(const KeyEvent& ev) {
         if (ev.mods.shift && ev.key == KeyCode::P) {
             if (palette_mode_ == PaletteMode::Commands) close_palette();
             else open_palette(PaletteMode::Commands);
+            return;
+        }
+        if (ev.mods.shift && ev.key == KeyCode::L) {
+            if (palette_mode_ == PaletteMode::LanguageSelector) close_palette();
+            else open_palette(PaletteMode::LanguageSelector);
             return;
         }
         if (!ev.mods.shift && ev.key == KeyCode::P) {
@@ -1001,6 +1074,15 @@ void EditorApp::handle_palette_key(const KeyEvent& ev) {
         return;
     }
 
+    const int max_vis = palette_max_visible_rows();
+    auto ensure_sel_visible = [&]() {
+        const int total = static_cast<int>(palette_items_.size());
+        const int max_scroll = std::max(0, total - max_vis);
+        if (palette_selected_ < palette_scroll_) palette_scroll_ = palette_selected_;
+        if (palette_selected_ >= palette_scroll_ + max_vis) palette_scroll_ = palette_selected_ - max_vis + 1;
+        palette_scroll_ = std::clamp(palette_scroll_, 0, max_scroll);
+    };
+
     switch (ev.key) {
         case KeyCode::Escape:
             close_palette();
@@ -1017,8 +1099,7 @@ void EditorApp::handle_palette_key(const KeyEvent& ev) {
         case KeyCode::Down:
             if (!palette_items_.empty()) {
                 palette_selected_ = (palette_selected_ + 1) % static_cast<int>(palette_items_.size());
-                if (palette_selected_ < palette_scroll_) palette_scroll_ = palette_selected_;
-                if (palette_selected_ >= palette_scroll_ + 9) palette_scroll_ = palette_selected_ - 8;
+                ensure_sel_visible();
                 request_redraw();
             }
             break;
@@ -1026,8 +1107,36 @@ void EditorApp::handle_palette_key(const KeyEvent& ev) {
             if (!palette_items_.empty()) {
                 const int n = static_cast<int>(palette_items_.size());
                 palette_selected_ = (palette_selected_ - 1 + n) % n;
-                if (palette_selected_ < palette_scroll_) palette_scroll_ = palette_selected_;
-                if (palette_selected_ >= palette_scroll_ + 9) palette_scroll_ = palette_selected_ - 8;
+                ensure_sel_visible();
+                request_redraw();
+            }
+            break;
+        case KeyCode::PageDown:
+            if (!palette_items_.empty()) {
+                const int last = static_cast<int>(palette_items_.size()) - 1;
+                palette_selected_ = std::min(last, palette_selected_ + max_vis);
+                ensure_sel_visible();
+                request_redraw();
+            }
+            break;
+        case KeyCode::PageUp:
+            if (!palette_items_.empty()) {
+                palette_selected_ = std::max(0, palette_selected_ - max_vis);
+                ensure_sel_visible();
+                request_redraw();
+            }
+            break;
+        case KeyCode::Home:
+            if (!palette_items_.empty()) {
+                palette_selected_ = 0;
+                ensure_sel_visible();
+                request_redraw();
+            }
+            break;
+        case KeyCode::End:
+            if (!palette_items_.empty()) {
+                palette_selected_ = static_cast<int>(palette_items_.size()) - 1;
+                ensure_sel_visible();
                 request_redraw();
             }
             break;
@@ -1562,6 +1671,14 @@ void EditorApp::handle_mouse_down(const MouseEvent& ev) {
             }
             return;
         }
+        if (layout_.status_language_btn.contains(p)) {
+            if (palette_mode_ == PaletteMode::LanguageSelector) {
+                close_palette();
+            } else {
+                open_palette(PaletteMode::LanguageSelector);
+            }
+            return;
+        }
         return;
     }
 
@@ -1723,8 +1840,10 @@ void EditorApp::handle_mouse_wheel(const MouseEvent& ev) {
     }
 
     if (palette_mode_ != PaletteMode::None && layout_.palette_list_rect.contains(p)) {
-        const int max_s = std::max(0, static_cast<int>(palette_items_.size()) - 9);
-        palette_scroll_ = std::clamp(palette_scroll_ - (ev.wheel_dy > 0 ? 1 : -1), 0, max_s);
+        const int max_vis = palette_max_visible_rows();
+        const int max_s = std::max(0, static_cast<int>(palette_items_.size()) - max_vis);
+        const int step = (palette_mode_ == PaletteMode::LanguageSelector) ? 3 : 1;
+        palette_scroll_ = std::clamp(palette_scroll_ - (ev.wheel_dy > 0 ? step : -step), 0, max_s);
         request_redraw();
         return;
     }

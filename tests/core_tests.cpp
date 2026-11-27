@@ -480,6 +480,151 @@ void test_syntax_highlighting() {
     Document cm("add_executable(lotion ${SOURCES})\n", "CMakeLists.txt", LanguageId::CMake);
     CHECK(has_token(cm.get_line_tokens(0), cm.get_line(0), "add_executable", TokenKind::Function));
     CHECK(has_token(cm.get_line_tokens(0), cm.get_line(0), "${SOURCES}", TokenKind::Variable));
+
+    // Document::set_language live cache invalidation
+    Document switch_doc("SELECT id FROM users WHERE active = TRUE;", "query.txt", LanguageId::PlainText);
+    CHECK(has_token(switch_doc.get_line_tokens(0), switch_doc.get_line(0),
+                    "SELECT id FROM users WHERE active = TRUE;", TokenKind::Plain));
+    switch_doc.set_language(LanguageId::Sql);
+    CHECK(has_token(switch_doc.get_line_tokens(0), switch_doc.get_line(0), "SELECT", TokenKind::Keyword));
+    CHECK(has_token(switch_doc.get_line_tokens(0), switch_doc.get_line(0), "TRUE", TokenKind::Constant));
+
+    // Comment toggling across diverse languages (--, ;, %, REM, (* *), #)
+    {
+        Document sql_doc("SELECT 1;", "q.sql", LanguageId::Sql);
+        sql_doc.toggle_line_comment();
+        CHECK_EQ(sql_doc.get_line(0), std::string("-- SELECT 1;"));
+        sql_doc.toggle_line_comment();
+        CHECK_EQ(sql_doc.get_line(0), std::string("SELECT 1;"));
+
+        Document clj_doc("(defn f [x] x)", "core.clj", LanguageId::Clojure);
+        clj_doc.toggle_line_comment();
+        CHECK_EQ(clj_doc.get_line(0), std::string("; (defn f [x] x)"));
+        clj_doc.toggle_line_comment();
+        CHECK_EQ(clj_doc.get_line(0), std::string("(defn f [x] x)"));
+
+        Document ml_doc("let x = 1", "a.ml", LanguageId::OCaml);
+        ml_doc.toggle_line_comment();
+        CHECK_EQ(ml_doc.get_line(0), std::string("(* let x = 1 *)"));
+        ml_doc.toggle_line_comment();
+        CHECK_EQ(ml_doc.get_line(0), std::string("let x = 1"));
+
+        Document bat_doc("echo hi", "build.bat", LanguageId::BatchFile);
+        bat_doc.toggle_line_comment();
+        CHECK_EQ(bat_doc.get_line(0), std::string("REM echo hi"));
+        bat_doc.toggle_line_comment();
+        CHECK_EQ(bat_doc.get_line(0), std::string("echo hi"));
+    }
+}
+
+void test_all_51_languages_registry_and_tokenization() {
+    const auto langs = all_languages();
+    CHECK_EQ(langs.size(), 51u);
+
+    // Verify strict case-insensitive alphabetical ordering for the UI Language Selector
+    auto ci_less = [](std::string_view a, std::string_view b) {
+        const size_t n = std::min(a.size(), b.size());
+        for (size_t i = 0; i < n; ++i) {
+            const char ca = static_cast<char>(std::tolower(static_cast<unsigned char>(a[i])));
+            const char cb = static_cast<char>(std::tolower(static_cast<unsigned char>(b[i])));
+            if (ca != cb) return ca < cb;
+        }
+        return a.size() < b.size();
+    };
+    for (size_t i = 1; i < langs.size(); ++i) {
+        CHECK(ci_less(language_name(langs[i - 1]), language_name(langs[i])));
+    }
+
+    struct LangCase {
+        LanguageId id;
+        const char* display_name;
+        const char* sample_file;
+        const char* snippet;
+        TokenKind expect_kind;
+    };
+
+    const LangCase cases[] = {
+        {LanguageId::ActionScript, "ActionScript 2.0", "clip.as", "class Hero extends MovieClip { var hp:Number = 10; }", TokenKind::Keyword},
+        {LanguageId::AppleScript, "AppleScript", "run.applescript", "tell application \"Finder\" -- open", TokenKind::Keyword},
+        {LanguageId::Asp, "ASP", "page.aspx", "<div><% Dim x = 42 %></div>", TokenKind::Preprocessor},
+        {LanguageId::BatchFile, "Batch File", "build.bat", "@echo off\nset NAME=%USER% :: ok", TokenKind::Variable},
+        {LanguageId::C, "C", "main.c", "int main(void) { return 0; }", TokenKind::ControlFlow},
+        {LanguageId::CSharp, "C#", "Program.cs", "public sealed record User(string Name);", TokenKind::Keyword},
+        {LanguageId::Cpp, "C++", "engine.cpp", "constexpr int kMax = 42;", TokenKind::Keyword},
+        {LanguageId::Clojure, "Clojure", "core.clj", "(defn greet [x] :ok) ; hi", TokenKind::Attribute},
+        {LanguageId::CMake, "CMake", "CMakeLists.txt", "project(lotion) # build", TokenKind::Function},
+        {LanguageId::Css, "CSS", "theme.css", ".btn { color: #7aa2f7; }", TokenKind::Constant},
+        {LanguageId::D, "D", "app.d", "import std.stdio; /+ nested +/ int x = 1;", TokenKind::Comment},
+        {LanguageId::Diff, "Diff", "fix.patch", "@@ -1,2 +1,2 @@\n+added line\n-removed", TokenKind::Heading},
+        {LanguageId::Dtd, "DTD", "schema.dtd", "<!ELEMENT note (to,from)>", TokenKind::Preprocessor},
+        {LanguageId::Erlang, "Erlang", "srv.erl", "-module(srv).\nloop(State) -> ok.", TokenKind::Preprocessor},
+        {LanguageId::GitFormats, "Git Formats", ".gitignore", "pick a1b2c3d feat: init", TokenKind::Keyword},
+        {LanguageId::Go, "Go", "main.go", "package main\nfunc run() { defer close(ch) }", TokenKind::ControlFlow},
+        {LanguageId::GraphvizDot, "Graphviz (DOT)", "flow.dot", "digraph G { a -> b [label=\"ok\"]; }", TokenKind::Keyword},
+        {LanguageId::Groovy, "Groovy", "build.gradle", "@CompileStatic def run() { return 1 }", TokenKind::Preprocessor},
+        {LanguageId::Haskell, "Haskell", "Main.hs", "module Main where -- entry\n{- hi -}", TokenKind::Keyword},
+        {LanguageId::Html, "HTML", "index.html", "<section id=\"app\">hi</section>", TokenKind::Tag},
+        {LanguageId::Java, "Java", "Main.java", "@Override public class Main {}", TokenKind::Preprocessor},
+        {LanguageId::JavaScript, "JavaScript", "app.js", "const fn = (x) => `hi ${x}`;", TokenKind::String},
+        {LanguageId::Json, "JSON", "settings.json", "{\"enabled\": true, \"size\": 14}", TokenKind::Attribute},
+        {LanguageId::LaTeX, "LaTeX", "paper.tex", "\\section{Intro} $E = mc^2$ % note", TokenKind::Keyword},
+        {LanguageId::Lisp, "Lisp", "init.el", "(defun add (a b) (+ a b)) ; sum", TokenKind::Keyword},
+        {LanguageId::Lua, "Lua", "init.lua", "local function run() return true end", TokenKind::Keyword},
+        {LanguageId::Makefile, "Makefile", "Makefile", ".PHONY: all\nall: $(OBJS)", TokenKind::Variable},
+        {LanguageId::Markdown, "Markdown", "README.md", "# Lotion Editor\n**fast** `code`", TokenKind::Heading},
+        {LanguageId::Matlab, "MATLAB", "solve.m", "function y = solve(x) % calc\nend", TokenKind::Keyword},
+        {LanguageId::ObjectiveC, "Objective-C", "App.mm", "@interface App : NSObject\nNSString *s = @\"hi\";", TokenKind::String},
+        {LanguageId::OCaml, "OCaml", "eval.ml", "let rec fact n = match n with 0 -> 1 (* base *)", TokenKind::ControlFlow},
+        {LanguageId::Pascal, "Pascal", "prog.pas", "program Demo; begin { ok } end.", TokenKind::Keyword},
+        {LanguageId::Perl, "Perl", "parse.pl", "sub run { my $x = 1; my @a = (); }", TokenKind::Variable},
+        {LanguageId::Php, "PHP", "index.php", "<?php echo $greeting; ?>", TokenKind::Preprocessor},
+        {LanguageId::PlainText, "Plain Text", "notes.txt", "hello plain text", TokenKind::Plain},
+        {LanguageId::Python, "Python", "main.py", "@cache\ndef fib(n: int) -> int: return n", TokenKind::Keyword},
+        {LanguageId::R, "R", "stats.R", "fn <- function(x) { return(TRUE) }", TokenKind::Constant},
+        {LanguageId::Rails, "Rails", "view.erb", "<h1><%= render :header %></h1>", TokenKind::Preprocessor},
+        {LanguageId::Regex, "Regular Expression", "email.regex", "^[a-z0-9_]+(?:\\.[a-z]+)*$", TokenKind::String},
+        {LanguageId::RestructuredText, "reStructuredText", "docs.rst", ".. note:: ``code`` :ref:`x`", TokenKind::Keyword},
+        {LanguageId::Ruby, "Ruby", "app.rb", "def greet; @name = :lotion; end", TokenKind::Attribute},
+        {LanguageId::Rust, "Rust", "lib.rs", "#[derive(Debug)] pub fn main() { println!(\"ok\"); }", TokenKind::Preprocessor},
+        {LanguageId::Scala, "Scala", "App.scala", "sealed trait Expr; case class Num(v: Int)", TokenKind::Keyword},
+        {LanguageId::Shell, "ShellScript", ".bashrc", "export EDITOR=\"$HOME/lotion\"", TokenKind::Variable},
+        {LanguageId::Sql, "SQL", "schema.sql", "select id from users where active = true;", TokenKind::Keyword},
+        {LanguageId::Tcl, "TCL", "ui.tcl", "proc greet {name} { puts $name }", TokenKind::Variable},
+        {LanguageId::Textile, "Textile", "doc.textile", "h1. Title\n*bold* _italic_ @code@", TokenKind::Heading},
+        {LanguageId::Toml, "TOML", "Cargo.toml", "[package]\nname = \"lotion\"\nedition = 2021", TokenKind::Heading},
+        {LanguageId::TypeScript, "TypeScript", "app.tsx", "interface Tab { id: number; }", TokenKind::Keyword},
+        {LanguageId::Xml, "XML", "Info.plist", "<plist version=\"1.0\"><dict/></plist>", TokenKind::Tag},
+        {LanguageId::Yaml, "YAML", "ci.yml", "name: lotion\nfast: true # ok", TokenKind::Attribute},
+    };
+
+    CHECK_EQ(std::size(cases), 51u);
+
+    for (const auto& c : cases) {
+        CHECK_EQ(language_name(c.id), std::string_view(c.display_name));
+        CHECK_EQ(detect_language(c.sample_file), c.id);
+
+        Document doc(c.snippet, c.sample_file, c.id);
+        bool found_expected = false;
+        size_t total_tokens = 0;
+        for (size_t ln = 0; ln < doc.line_count(); ++ln) {
+            const auto& toks = doc.get_line_tokens(ln);
+            total_tokens += toks.size();
+            for (const auto& t : toks) {
+                if (t.kind == c.expect_kind) found_expected = true;
+            }
+        }
+        CHECK(total_tokens > 0);
+        CHECK(found_expected);
+    }
+
+    // Extra filename edge-cases from #35
+    CHECK_EQ(detect_language("Gemfile"), LanguageId::Rails);
+    CHECK_EQ(detect_language("Rakefile"), LanguageId::Rails);
+    CHECK_EQ(detect_language("GNUmakefile"), LanguageId::Makefile);
+    CHECK_EQ(detect_language("COMMIT_EDITMSG"), LanguageId::GitFormats);
+    CHECK_EQ(detect_language("git-rebase-todo"), LanguageId::GitFormats);
+    CHECK_EQ(detect_language(".zshrc"), LanguageId::Shell);
+    CHECK_EQ(detect_language("icon.svg"), LanguageId::Xml);
 }
 
 // ---------------------------------------------------------------------------
@@ -654,6 +799,7 @@ int main() {
     run_test("Document file I/O & dirty state", test_document_file_io_and_dirty);
     run_test("Document multi-cursor & editing", test_document_multicursor_and_editing);
     run_test("SyntaxHighlighter multi-language & incremental", test_syntax_highlighting);
+    run_test("All 51 languages registry, detection & tokenization", test_all_51_languages_registry_and_tokenization);
     run_test("SearchEngine plain/word/regex/replace", test_search_and_replace);
     run_test("SearchEngine Sublime fuzzy matcher", test_fuzzy_matcher);
     run_test("Large-file 5.5MB micro-benchmark", test_large_file_benchmark);
