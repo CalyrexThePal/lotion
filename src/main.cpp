@@ -77,6 +77,7 @@ void print_usage() {
         << "  --minimap / --no-minimap     Show or hide Sublime-style minimap\n"
         << "  --word-wrap                  Enable soft word wrap\n"
         << "  --palette                    Open Command Palette on launch\n"
+        << "  --languages                  Open 51-language Syntax Selector on launch\n"
         << "  --find [query]               Open Find overlay on launch\n"
         << "  --screenshot <path>          Capture window screenshot and exit\n"
         << "  -h, --help                   Show this help message\n";
@@ -170,6 +171,8 @@ int main(int argc, char** argv) {
             options.word_wrap = true;
         } else if (arg == "--palette") {
             options.open_palette = true;
+        } else if (arg == "--languages") {
+            options.language_picker = true;
         } else if (arg == "--find") {
             options.open_find = true;
             if (i + 1 < args.size() && !args[i + 1].empty() && args[i + 1][0] != '-') {

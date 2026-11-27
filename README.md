@@ -4,8 +4,8 @@
 
 ## Highlights
 
-- **Ultrafast C++20 Core**: Immutable-original + append-only Piece Table buffer with line-start indexing (loads 5.5 MB / 68k lines in ~1.7 ms), coalesced undo/redo, multi-cursor editing, regex/literal/fuzzy search, and incremental stateful syntax highlighting across 13 languages (C/C++, Python, JS/TS, Rust, JSON, Markdown, HTML, CSS, Shell, CMake).
-- **Sleek Tokyo Night UI**: Native dark titlebar (`#16161e`), hardware-accelerated rendering, 38px tab strip with active `#7aa2f7` accent, resizable File Explorer sidebar (`Ctrl+B`), Sublime-style syntax-colored minimap, floating Command Palette (`Ctrl+Shift+P`), Quick Open (`Ctrl+P`), Go to Line (`Ctrl+G`), floating Find & Replace (`Ctrl+F` / `Ctrl+H`), and clickable status bar pills.
+- **Ultrafast C++20 Core**: Immutable-original + append-only Piece Table buffer with line-start indexing (loads 5.5 MB / 68k lines in ~1.6 ms), coalesced undo/redo, multi-cursor editing, regex/literal/fuzzy search, and incremental stateful syntax highlighting across **51 languages** (full Sublime Text syntax catalog + TypeScript & CMake).
+- **Sleek Tokyo Night UI**: Native dark titlebar (`#16161e`), hardware-accelerated rendering, 38px tab strip with active `#7aa2f7` accent, resizable File Explorer sidebar (`Ctrl+B`), Sublime-style syntax-colored minimap, floating Command Palette (`Ctrl+Shift+P`), interactive **Language / Syntax Selector** (`Ctrl+Shift+L` or click the status bar language pill), Quick Open (`Ctrl+P`), Go to Line (`Ctrl+G`), floating Find & Replace (`Ctrl+F` / `Ctrl+H`), and clickable status bar pills.
 - **Switchable Themes**: Tokyo Night (default), Tokyo Night Storm, and Tokyo Night Moon (`--theme night|storm|moon` or via Command Palette).
 - **Zero Heavy Frameworks — Native OS Backends & Branches**:
   - `main` — Full cross-platform repository (core, UI, and all OS backends)
@@ -18,6 +18,7 @@
 | Shortcut | Action |
 |---|---|
 | `Ctrl+Shift+P` | Command Palette |
+| `Ctrl+Shift+L` | Language / Syntax Selector (51 languages) |
 | `Ctrl+P` | Quick Open |
 | `Ctrl+G` | Go to Line |
 | `Ctrl+F` / `Ctrl+H` | Find / Find & Replace |
@@ -78,6 +79,7 @@ lotion [options] [files_or_folder...]
   --minimap / --no-minimap     Show or hide Sublime-style minimap
   --word-wrap                  Enable soft word wrap
   --palette                    Open Command Palette on launch
+  --languages                  Open 51-language Syntax Selector on launch
   --find [query]               Open Find overlay on launch
   --screenshot <path>          Capture window screenshot and exit
 ```
