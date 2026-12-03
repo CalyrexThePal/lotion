@@ -147,12 +147,18 @@ void draw_runs_on_cell_grid(Renderer& r,
                             Point origin,
                             const std::vector<TextRun>& runs,
                             float cell_w,
-                            Color fallback) {
+                            Color fallback,
+                            float clip_left,
+                            float clip_right) {
     std::vector<TextRun> seg_runs;
     size_t seg_start = 0;
     size_t seg_col = 0;
-    auto flush = [&](size_t seg_end) {
-        if (seg_end <= seg_start) {
+    size_t col = 0;
+    // Draws text[seg_start, seg_end), which spans cells [seg_col, end_col),
+    // unless it lies entirely outside the visible clip range.
+    auto flush = [&](size_t seg_end, size_t end_col) {
+        if (seg_end <= seg_start ||
+            origin.x + static_cast<float>(end_col) * cell_w < clip_left) {
             return;
         }
         seg_runs.clear();
@@ -169,16 +175,19 @@ void draw_runs_on_cell_grid(Renderer& r,
                          seg_runs, FontRole::Code, fallback);
     };
 
-    size_t col = 0;
     for (size_t i = 0; i < text.size();) {
+        if (origin.x + static_cast<float>(col) * cell_w > clip_right) {
+            flush(i, col); // the rest of the line is off-screen
+            return;
+        }
         const size_t next = utf8_next_char(text, i);
         size_t len = 0;
         const char32_t cp = utf8_decode_at(text, i, &len);
         if (i + len == next && codepoint_display_width(cp) == 2) {
-            flush(i);
+            flush(i, col);
             seg_start = i;
             seg_col = col;
-            flush(next);
+            flush(next, col + 2);
             col += 2;
             seg_start = next;
             seg_col = col;
@@ -187,7 +196,7 @@ void draw_runs_on_cell_grid(Renderer& r,
         }
         i = next;
     }
-    flush(text.size());
+    flush(text.size(), col);
 }
 
 std::string format_load_time(double ms) {
@@ -870,7 +879,8 @@ void EditorApp::render_editor_viewport(Renderer& r) {
                 });
             }
             if (snap_wide_chars && line_has_wide_chars(raw_line)) {
-                draw_runs_on_cell_grid(r, raw_line, origin, runs, fm.char_advance, t.syntax.plain);
+                draw_runs_on_cell_grid(r, raw_line, origin, runs, fm.char_advance, t.syntax.plain,
+                                       layout_.code_viewport.x, layout_.code_viewport.right());
             } else {
                 r.draw_text_runs(raw_line, origin, runs, FontRole::Code, t.syntax.plain);
             }
@@ -893,7 +903,8 @@ void EditorApp::render_editor_viewport(Renderer& r) {
                 }
             }
             if (snap_wide_chars && line_has_wide_chars(expanded.text)) {
-                draw_runs_on_cell_grid(r, expanded.text, origin, runs, fm.char_advance, t.syntax.plain);
+                draw_runs_on_cell_grid(r, expanded.text, origin, runs, fm.char_advance, t.syntax.plain,
+                                       layout_.code_viewport.x, layout_.code_viewport.right());
             } else {
                 r.draw_text_runs(expanded.text, origin, runs, FontRole::Code, t.syntax.plain);
             }

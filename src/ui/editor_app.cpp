@@ -27,6 +27,34 @@ std::string generic_path_u8(const std::filesystem::path& p) {
     return std::string(reinterpret_cast<const char*>(s.data()), s.size());
 }
 
+// Byte offset of the caret position nearest to fractional visual column
+// `col`: a click on the left half of a character (one cell, two for CJK, or a
+// tab's span) lands before it, on the right half after it.
+size_t hit_test_byte_col(std::string_view line, float col, int tab_size) {
+    const size_t ts = static_cast<size_t>(std::max(1, tab_size));
+    size_t visual = 0;
+    for (size_t i = 0; i < line.size();) {
+        size_t next = i + 1;
+        size_t cells = 1;
+        if (line[i] == '\t') {
+            cells = ts - (visual % ts);
+        } else {
+            next = utf8_next_char(line, i);
+            size_t len = 0;
+            const char32_t cp = utf8_decode_at(line, i, &len);
+            if (i + len == next) {
+                cells = static_cast<size_t>(codepoint_display_width(cp));
+            }
+        }
+        if (col < static_cast<float>(visual) + static_cast<float>(cells) * 0.5f) {
+            return i;
+        }
+        visual += cells;
+        i = next;
+    }
+    return line.size();
+}
+
 constexpr float kCodeLeftPad = 14.0f;
 constexpr float kCodeTopPad = 8.0f;
 constexpr double kCaretBlinkSeconds = 0.53;
@@ -579,6 +607,11 @@ bool EditorApp::reopen_active_tab_with_encoding(TextEncoding encoding) {
     if (!tab) {
         return false;
     }
+    if (tab->doc.is_dirty()) {
+        // Reopening re-reads the file and would silently drop these edits.
+        show_toast("Save or undo your changes before reopening with another encoding", 4.0);
+        return false;
+    }
     std::string err;
     if (!tab->doc.reload_with_encoding(encoding, &err)) {
         show_toast("Reopen failed: " + err, 4.0);
@@ -806,9 +839,8 @@ TextPosition EditorApp::screen_to_text_position(const EditorTab& tab, float x, f
     const size_t line = static_cast<size_t>(std::clamp(std::floor(rel_y / line_h), 0.0f, static_cast<float>(max_line)));
 
     const float rel_x = (x - layout_.code_viewport.x - kCodeLeftPad) + tab.scroll_x;
-    const size_t visual_col = static_cast<size_t>(std::max(0.0f, std::round(rel_x / char_w)));
     const std::string line_str = tab.doc.get_line(line);
-    const size_t byte_col = utf8_visual_col_to_byte(line_str, visual_col, tab.doc.tab_size());
+    const size_t byte_col = hit_test_byte_col(line_str, std::max(0.0f, rel_x / char_w), tab.doc.tab_size());
     return TextPosition{line, byte_col};
 }
 

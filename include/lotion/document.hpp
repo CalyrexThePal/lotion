@@ -79,7 +79,10 @@ public:
     std::string_view encoding() const noexcept { return encoding_name(encoding_); }
     TextEncoding encoding_id() const noexcept { return encoding_; }
     // Encoding used by the next save_to_file() ("Save with Encoding").
-    void set_encoding(TextEncoding enc) noexcept { encoding_ = enc; }
+    void set_encoding(TextEncoding enc) noexcept {
+        encoding_ = enc;
+        utf16_bom_ = true; // an explicit UTF-16 conversion writes a BOM
+    }
     LineEnding line_ending() const noexcept { return buffer_.line_ending(); }
     void set_line_ending(LineEnding le) noexcept { buffer_.set_line_ending(le); }
     void convert_line_endings(LineEnding target);
@@ -175,6 +178,7 @@ private:
     std::string file_path_;
     std::string display_name_ = "Untitled";
     TextEncoding encoding_ = TextEncoding::UTF8;
+    bool utf16_bom_ = true; // false: file was BOM-less UTF-16; keep it that way
     LanguageId language_ = LanguageId::PlainText;
 
     int tab_size_ = 4;

@@ -147,7 +147,13 @@ const std::vector<uint16_t>& gb2_reverse() {
 }
 
 const std::vector<uint16_t>& big5_reverse() {
-    static const auto rev = build_reverse<kBig5Trails>(big5_table(), big5_trail_byte);
+    static const auto rev = [] {
+        auto r = build_reverse<kBig5Trails>(big5_table(), big5_trail_byte);
+        for (const auto& [cp, code] : kBig5Preferred) {
+            (*r)[cp] = code; // U+5341 -> A451 (not A2CC); U+00A2 -> A246 (best fit)
+        }
+        return r;
+    }();
     return *rev;
 }
 
@@ -353,8 +359,9 @@ bool looks_like_text(std::string_view utf8) {
     return true;
 }
 
-// BOM-less UTF-16: plenty of NUL bytes concentrated on one byte parity, and
-// the result must read as text (so binary files are not misdetected).
+// BOM-less UTF-16: NUL bytes on at least half of the code units, nearly all on
+// one byte parity (ASCII-heavy UTF-16 text), and the result must read as text,
+// so binary files and UTF-8 with a stray NUL are not misdetected.
 std::optional<TextEncoding> sniff_utf16(std::string_view s) {
     if (s.size() < 4 || s.size() % 2 != 0) {
         return std::nullopt;
@@ -366,15 +373,74 @@ std::optional<TextEncoding> sniff_utf16(std::string_view s) {
     }
     const size_t units = s.size() / 2;
     std::string scratch;
-    if (odd_zero * 4 >= units && even_zero * 8 < odd_zero && decode_utf16(s, false, scratch, nullptr) &&
+    if (odd_zero * 2 >= units && even_zero * 8 < odd_zero && decode_utf16(s, false, scratch, nullptr) &&
         looks_like_text(scratch)) {
         return TextEncoding::UTF16LE;
     }
-    if (even_zero * 4 >= units && odd_zero * 8 < even_zero && decode_utf16(s, true, scratch, nullptr) &&
+    if (even_zero * 2 >= units && odd_zero * 8 < even_zero && decode_utf16(s, true, scratch, nullptr) &&
         looks_like_text(scratch)) {
         return TextEncoding::UTF16BE;
     }
     return std::nullopt;
+}
+
+// Byte-level statistics over the double-byte codes of a GB18030 or Big5 reading.
+struct DbcsStats {
+    size_t pairs = 0;        // two-byte codes
+    size_t common = 0;       // ... in the encoding's frequent-character area
+};
+
+// GB2312 area: symbols/punctuation rows A1..A3 and level-1 hanzi B0..D7 (the
+// 3755 most frequent simplified characters), trail A1..FE.
+DbcsStats gb_stats(std::string_view s) {
+    DbcsStats st;
+    for (size_t i = 0; i < s.size();) {
+        const auto b0 = static_cast<unsigned char>(s[i]);
+        if (b0 < 0x80 || i + 1 >= s.size()) { ++i; continue; }
+        const auto b1 = static_cast<unsigned char>(s[i + 1]);
+        if (b1 >= 0x30 && b1 <= 0x39) { i += 4; continue; } // four-byte code
+        ++st.pairs;
+        if (b1 >= 0xA1 && ((b0 >= 0xA1 && b0 <= 0xA3) || (b0 >= 0xB0 && b0 <= 0xD7))) ++st.common;
+        i += 2;
+    }
+    return st;
+}
+
+// Big5 area: punctuation A140..A3BF and the 5401 frequent hanzi A440..C67E.
+DbcsStats big5_stats(std::string_view s) {
+    DbcsStats st;
+    for (size_t i = 0; i < s.size();) {
+        const auto b0 = static_cast<unsigned char>(s[i]);
+        if (b0 < 0x80 || i + 1 >= s.size()) { ++i; continue; }
+        ++st.pairs;
+        if (b0 >= 0xA1 && b0 <= 0xC6) ++st.common;
+        i += 2;
+    }
+    return st;
+}
+
+// Latin-1 / Windows-1252 text ("M\xFCller", "Gr\xFC\xDF" "e") parses as
+// GB18030, but its non-ASCII bytes come in short runs
+// (1-2 bytes) glued to ASCII letters. Chinese text has longer runs of high
+// bytes, usually next to spaces or punctuation. True if most runs look Latin.
+bool looks_like_latin1(std::string_view s) {
+    const auto is_high = [&](size_t i) { return static_cast<unsigned char>(s[i]) >= 0x80; };
+    const auto is_letter = [&](size_t i) {
+        const char c = s[i];
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+    };
+    size_t runs = 0;
+    size_t latin_runs = 0;
+    for (size_t i = 0; i < s.size();) {
+        if (!is_high(i)) { ++i; continue; }
+        const size_t start = i;
+        while (i < s.size() && is_high(i)) ++i;
+        ++runs;
+        const bool letter_before = start > 0 && is_letter(start - 1);
+        const bool letter_after = i < s.size() && is_letter(i);
+        if (i - start <= 2 && (letter_before || letter_after)) ++latin_runs;
+    }
+    return runs > 0 && latin_runs * 2 > runs;
 }
 
 char ascii_lower(char c) {
@@ -451,14 +517,25 @@ TextEncoding detect_encoding(std::string_view bytes) noexcept {
         }
         std::string gb;
         std::string big5;
-        const bool gb_ok = decode_gb18030(bytes, gb, nullptr);
+        const DbcsStats gs = gb_stats(bytes);
+        // Only the GB18030 reading needs the Latin-1 guard: Big5 trail bytes
+        // can be ASCII letters, and Big5 has its own frequent-area check below.
+        const bool gb_ok = !looks_like_latin1(bytes) && decode_gb18030(bytes, gb, nullptr);
         const bool big5_ok = decode_big5(bytes, big5, nullptr);
+        const DbcsStats bs = big5_stats(bytes);
         if (gb_ok && big5_ok) {
-            // Ties go to GB18030: Simplified Chinese files are far more common.
+            // Prefer the reading with more characters from that standard's
+            // frequent-character area, then the more Chinese-looking text.
+            // Remaining ties go to GB18030 (Simplified files are more common).
+            if (bs.common != gs.common) {
+                return bs.common > gs.common ? TextEncoding::Big5 : TextEncoding::GB18030;
+            }
             return plausibility_score(big5) > plausibility_score(gb) ? TextEncoding::Big5 : TextEncoding::GB18030;
         }
         if (gb_ok) return TextEncoding::GB18030;
-        if (big5_ok) return TextEncoding::Big5;
+        // Real Big5 prose is overwhelmingly frequent characters (A1..C6 leads);
+        // Latin-1 that merely parses as Big5 ("\xC5ngstr\xF6m") is not.
+        if (big5_ok && bs.common * 4 >= bs.pairs * 3) return TextEncoding::Big5;
     } catch (...) {
         // Allocation failure: fall through to the raw UTF-8 fallback.
     }

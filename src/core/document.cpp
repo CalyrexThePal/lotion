@@ -123,6 +123,7 @@ void Document::set_text(std::string text, std::string display_name, LanguageId l
     file_path_.clear();
     display_name_ = display_name.empty() ? "Untitled" : std::move(display_name);
     encoding_ = TextEncoding::UTF8;
+    utf16_bom_ = true;
     load_time_ms_ = 0.0;
 
     buffer_.reset(std::move(text));
@@ -151,14 +152,15 @@ bool Document::load_from_file(const std::string& path, std::string* error_out,
     if (enc == TextEncoding::UTF8 && raw.starts_with("\xEF\xBB\xBF")) {
         enc = TextEncoding::UTF8_BOM; // keep the BOM on save
     }
+    const bool has_utf16_bom = raw.starts_with("\xFF\xFE") || raw.starts_with("\xFE\xFF");
     std::string content;
     std::string decode_error;
     const bool decoded = decode_to_utf8(raw, enc, content, &decode_error);
-    if (!decoded && !forced_encoding && (enc == TextEncoding::UTF8 || enc == TextEncoding::UTF8_BOM)) {
-        // Unknown / binary-ish data: keep the bytes untouched (minus a UTF-8
-        // BOM) so that saving an unedited file never changes it.
+    if (!decoded && !forced_encoding) {
+        // Unknown / binary-ish data (or a damaged UTF-16 file): open the bytes
+        // untouched, as UTF-8, so that saving an unedited file never changes it.
+        enc = TextEncoding::UTF8;
         content = std::move(raw);
-        if (enc == TextEncoding::UTF8_BOM) content.erase(0, 3);
     } else if (!decoded) {
         if (error_out) {
             *error_out = "Cannot read " + basename_of(path) + " as " + std::string(encoding_name(enc)) +
@@ -168,6 +170,8 @@ bool Document::load_from_file(const std::string& path, std::string* error_out,
     }
 
     encoding_ = enc;
+    // A BOM-less UTF-16 file stays BOM-less when saved.
+    utf16_bom_ = !(enc == TextEncoding::UTF16LE || enc == TextEncoding::UTF16BE) || has_utf16_bom;
     file_path_ = path;
     display_name_ = basename_of(path);
     buffer_.reset(std::move(content));
@@ -212,6 +216,9 @@ bool Document::save_to_file(const std::string& path, std::string* error_out) {
     std::string bytes;
     if (!encode_from_utf8(buffer_.text(), encoding_, bytes, error_out)) {
         return false;
+    }
+    if (!utf16_bom_ && (encoding_ == TextEncoding::UTF16LE || encoding_ == TextEncoding::UTF16BE)) {
+        bytes.erase(0, 2);
     }
 
     std::ofstream file(path_from_utf8(target), std::ios::binary | std::ios::trunc);

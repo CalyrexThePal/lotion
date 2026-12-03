@@ -262,6 +262,11 @@ constexpr const char8_t* kBig5Rows[126] = {
     u8"�������������������������������������������������������������������������������������������������������������������������������������������������������������", // 0xFE
 };
 
+// Big5 encoder overrides: {code point, code} (default: lowest code that decodes to it)
+constexpr uint16_t kBig5Preferred[11][2] = {
+    {0x00A2, 0xA246}, {0x00A3, 0xA247}, {0x00A5, 0xA244}, {0x2022, 0xA145}, {0x203E, 0xA1C2}, {0x223C, 0xA1E3}, {0x2609, 0xA1F3}, {0x2641, 0xA1F2}, {0x5341, 0xA451}, {0x5345, 0xA4CA}, {0xFF64, 0xA14E},
+};
+
 // GB18030 four-byte BMP runs: {linear index, first code point}; 39420 codes total
 constexpr uint32_t kGb4BmpCount = 39420;
 constexpr uint32_t kGb4Ranges[206][2] = {

@@ -14,6 +14,9 @@ compiler accepts them; U+FFFD marks an unmapped slot):
                   trail 0x40..0x7E, 0x80..0xFE.
   kBig5Rows[126]  Big5 / CP950, lead 0x81..0xFE, 157 cells per row for trail
                   0x40..0x7E, 0xA1..0xFE.
+  kBig5Preferred  Big5 encoder overrides matching Python / Windows CP950: the
+                  standard code of characters with two codes (U+5341 -> A451)
+                  and one-way best-fit codes (U+00A2 -> A246).
   kGb4Ranges[]    GB18030 four-byte BMP area: {linear index, first code point}
                   runs. Four-byte linear index 0..39419 maps onto the BMP code
                   points that have no one/two-byte code, in ascending order.
@@ -60,6 +63,35 @@ def emit_rows(name: str, codec: str, trails: list) -> None:
     print()
 
 
+def emit_big5_preferred() -> None:
+    """Encoder choices that differ from "lowest code that decodes to it":
+    characters with two Big5 codes where the standard one is not the lowest
+    (U+5341 is A451, not the compatibility code A2CC), plus CP950's one-way
+    best-fit codes (U+00A2 CENT SIGN is written as A246, FULLWIDTH CENT SIGN)."""
+    first = {}
+    for lead in range(0x81, 0xFF):
+        for t in BIG5_TRAILS:
+            ch = decode_cell(lead, t, "cp950")
+            if ch != UNMAPPED:
+                first.setdefault(ch, (lead << 8) | t)
+    pairs = []
+    for cp in range(0x80, 0x10000):
+        if 0xD800 <= cp <= 0xDFFF:
+            continue
+        try:
+            enc = chr(cp).encode("cp950")
+        except UnicodeEncodeError:
+            continue
+        if len(enc) == 2 and int.from_bytes(enc, "big") != first.get(chr(cp)):
+            pairs.append((cp, int.from_bytes(enc, "big")))
+    assert pairs, "expected at least one preferred-code override"
+    print("// Big5 encoder overrides: {code point, code} (default: lowest code that decodes to it)")
+    print(f"constexpr uint16_t kBig5Preferred[{len(pairs)}][2] = {{")
+    print("    " + ", ".join("{0x%04X, 0x%04X}" % p for p in pairs) + ",")
+    print("};")
+    print()
+
+
 def gb4_linear(b: bytes) -> int:
     return (b[0] - 0x81) * 12600 + (b[1] - 0x30) * 1260 + (b[2] - 0x81) * 10 + (b[3] - 0x30)
 
@@ -96,6 +128,7 @@ def main() -> None:
     print()
     emit_rows("kGb2Rows", "gb18030", GB_TRAILS)
     emit_rows("kBig5Rows", "cp950", BIG5_TRAILS)
+    emit_big5_preferred()
     emit_gb4_ranges()
     print("// clang-format on")
 

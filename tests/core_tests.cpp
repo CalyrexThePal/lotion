@@ -472,6 +472,55 @@ void test_document_chinese_files() {
     fs::remove_all(dir, ec);
 }
 
+// Regressions found in review of the encoding support.
+void test_encoding_review_regressions() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "lotion_encoding_regressions";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    const auto round_trip = [&](const std::string& name, const std::string& bytes, TextEncoding expected) {
+        const fs::path p = dir / name;
+        write_file_bytes(p, bytes);
+        Document doc;
+        if (!doc.load_from_file(path_utf8(p)) || doc.encoding_id() != expected || !doc.save_to_file()) {
+            return false;
+        }
+        return read_file_bytes(p) == bytes;
+    };
+
+    // Big5 characters with two codes must keep their standard code:
+    // "民國一百年十月十日\n卅年\n" uses 十 = A451 (not A2CC) and 卅 = A4CA (not A2CE).
+    const std::string big5_dup = "\xA5\xC1\xB0\xEA\xA4@\xA6\xCA\xA6~\xA4Q\xA4\xEB\xA4Q\xA4\xE9\x0A\xA4\xCA\xA6~\x0A";
+    CHECK(round_trip("big5_dup.txt", big5_dup, TextEncoding::Big5));
+    std::string bytes;
+    CHECK(encode_from_utf8("\xE5\x8D\x81", TextEncoding::Big5, bytes)); // 十
+    CHECK_EQ(bytes, std::string("\xA4Q"));
+
+    // BOM-less UTF-16 stays BOM-less ("hi 中文\n")
+    const char utf16_raw[] = "h\x00i\x00 \x00-N\x87" "e\x0A\x00";
+    CHECK(round_trip("utf16_nobom.txt", std::string(utf16_raw, sizeof(utf16_raw) - 1), TextEncoding::UTF16LE));
+
+    // A damaged file with a UTF-16 BOM still opens (raw) and round-trips
+    CHECK(round_trip("bad_bom.txt", std::string("\xFF\xFE\x01\x02\x03", 5), TextEncoding::UTF8));
+    CHECK(round_trip("lone_surrogate.txt", std::string("\xFF\xFEh\x00\x00\xD8", 6), TextEncoding::UTF8));
+
+    // UTF-8 with a stray NUL is not mistaken for UTF-16
+    CHECK(detect_encoding(std::string("abc\0def\n", 8)) == TextEncoding::UTF8);
+
+    // Latin-1 text is not mistaken for GB18030 (opens raw, as before)
+    CHECK(detect_encoding("M\xFCller") == TextEncoding::UTF8);
+    CHECK(detect_encoding("\xC5ngstr\xF6m") == TextEncoding::UTF8);
+    CHECK(round_trip("latin1.txt", "Gr\xFC\xDF" "e, M\xFCller\n", TextEncoding::UTF8));
+
+    // Short Big5 phrases: 會議記錄, 電腦軟體開發. (Some, like 備註 = B3C6 B5F9,
+    // are common characters in both GB2312 and Big5 and stay a GB18030 tie;
+    // "Reopen with Encoding: Big5" covers those.)
+    CHECK(detect_encoding("\xB7|\xC4\xB3\xB0O\xBF\xFD") == TextEncoding::Big5);
+    CHECK(detect_encoding("\xB9q\xB8\xA3\xB3n\xC5\xE9\xB6}\xB5o") == TextEncoding::Big5);
+
+    fs::remove_all(dir, ec);
+}
+
 void test_cjk_visual_columns() {
     const std::string line = "a\xE4\xB8\xAD" "b\tc"; // "a中b\tc"
     CHECK_EQ(utf8_byte_to_visual_col(line, 0, 4), static_cast<size_t>(0));
@@ -1032,6 +1081,7 @@ int main() {
     run_test("Encoding detection & decoding (GB18030, Big5, UTF-16)", test_encoding_detect_and_decode);
     run_test("Encoding round trips (all of Unicode via GB18030 / UTF-16)", test_encoding_encode_round_trips);
     run_test("Document opens & saves Chinese text files", test_document_chinese_files);
+    run_test("Encoding review regressions (Big5 dup codes, BOM-less UTF-16, Latin-1)", test_encoding_review_regressions);
     run_test("CJK double-width visual columns", test_cjk_visual_columns);
     run_test("Document multi-cursor & editing", test_document_multicursor_and_editing);
     run_test("SyntaxHighlighter multi-language & incremental", test_syntax_highlighting);
