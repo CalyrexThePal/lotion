@@ -52,7 +52,7 @@ assets/                Icons, screenshots and sample files for the previews
 **Branches & releases**
 
 - `main` is the only long-lived branch. Make changes on short-lived feature branches and open a pull request into `main`.
-- CI (`.github/workflows/ci.yml`) builds and tests Windows, Linux and macOS on every push and pull request, and uploads each build as an artifact.
+- CI (`.github/workflows/ci.yml`) builds and tests Windows, Linux and macOS on every pull request and every push to `main`, and uploads each build as an artifact.
 - To release, tag `main` with `vX.Y.Z` and push the tag: CI attaches the Windows, Linux and macOS builds to a GitHub release.
 - A fix that touches only one OS goes in `src/platform/<os>/`; the other platforms keep building from the same commit.
 
@@ -97,12 +97,15 @@ Requires a C++20 compiler (MinGW-w64 UCRT GCC or MSVC) and CMake (optional — f
 Requires `g++` or `clang++` (C++20), `pkg-config`, and development headers for `x11`, `cairo`, and `pangocairo`:
 
 ```bash
-# CMake or direct compiler fallback:
+# CMake (or a direct g++ fallback when CMake is not installed):
 ./scripts/build_linux.sh Release
-ctest --test-dir build --output-on-failure
 
-# Install the binary, .desktop entry and hicolor icons:
+# With CMake: run the tests, then install the binary, .desktop entry and hicolor icons:
+ctest --test-dir build --output-on-failure
 sudo cmake --install build
+
+# Without CMake the fallback also builds the tests:
+./build/lotion_core_tests
 ```
 
 On Debian/Ubuntu the dependencies are `sudo apt install build-essential cmake pkg-config libx11-dev libcairo2-dev libpango1.0-dev`.

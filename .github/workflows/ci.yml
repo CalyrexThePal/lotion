@@ -69,11 +69,24 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item build/lotion.exe dist/
 
+      # Artifact storage drops file permissions, so archive first to keep the
+      # Linux binary and the Lotion.app executable runnable.
+      - name: Package build (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: tar -czf "${{ matrix.artifact }}.tar.gz" -C dist .
+
+      - name: Package build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/* -DestinationPath "${{ matrix.artifact }}.zip"
+
       - name: Upload build
         uses: actions/upload-artifact@v5
         with:
           name: ${{ matrix.artifact }}
-          path: dist/
+          path: |
+            ${{ matrix.artifact }}.tar.gz
+            ${{ matrix.artifact }}.zip
           if-no-files-found: error
 
   release:
@@ -86,16 +99,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@v5
         with:
-          path: artifacts
+          path: release
+          merge-multiple: true
 
-      - name: Package builds
-        run: |
-          mkdir -p release
-          for dir in artifacts/*/; do
-            name="$(basename "$dir")"
-            (cd "$dir" && zip -qry "$GITHUB_WORKSPACE/release/${name}-${GITHUB_REF_NAME}.zip" .)
-          done
-          ls -l release
+      - name: List release files
+        run: ls -l release
 
       - name: Create GitHub release
         env:
