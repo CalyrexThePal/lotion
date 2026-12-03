@@ -3,6 +3,8 @@
 
 #import <Cocoa/Cocoa.h>
 
+#include <dlfcn.h>
+
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -373,23 +375,33 @@ public:
         }
     }
 
+    // Captures the whole window as macOS presents it (native titlebar, traffic lights,
+    // rounded corners and drop shadow), like a Cmd+Shift+4, Space window screenshot.
     bool capture_screenshot(const std::string& utf8_path) override {
-        if (!view_ || utf8_path.empty()) {
+        if (!window_ || !view_ || utf8_path.empty()) {
             return false;
         }
         @autoreleasepool {
-            const NSRect bounds = [view_ bounds];
-            NSBitmapImageRep* rep = [view_ bitmapImageRepForCachingDisplayInRect:bounds];
+            [window_ displayIfNeeded];
+
+            NSBitmapImageRep* rep = capture_window_server_image();
             if (!rep) {
+                rep = capture_view_image([[window_ contentView] superview]);
+            }
+            if (!rep) {
+                rep = capture_view_image(view_);
+            }
+            if (!rep) {
+                NSLog(@"lotion: screenshot capture failed");
                 return false;
             }
-            [view_ cacheDisplayInRect:bounds toBitmapImageRep:rep];
             NSData* png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-            if (!png) {
+            NSString* path = [NSString stringWithUTF8String:utf8_path.c_str()];
+            if (!png || !path || [png writeToFile:path atomically:YES] != YES) {
+                NSLog(@"lotion: could not write screenshot to %@", path);
                 return false;
             }
-            NSString* path = [NSString stringWithUTF8String:utf8_path.c_str()];
-            return [png writeToFile:path atomically:YES] == YES;
+            return true;
         }
     }
 
@@ -455,6 +467,46 @@ public:
     }
 
 private:
+    // Composited window image from the WindowServer. An app may always capture its own
+    // windows without Screen Recording permission. CGWindowListCreateImage is marked
+    // obsolete in the macOS 15 SDK, so it is resolved at runtime; when it is missing,
+    // the caller falls back to drawing the window's frame view.
+    NSBitmapImageRep* capture_window_server_image() const {
+        using CreateImageFn = CGImageRef (*)(CGRect, uint32_t, uint32_t, uint32_t);
+        static const auto create_image =
+            reinterpret_cast<CreateImageFn>(dlsym(RTLD_DEFAULT, "CGWindowListCreateImage"));
+        if (!create_image || [window_ windowNumber] <= 0) {
+            return nil;
+        }
+        constexpr uint32_t kListOptionIncludingWindow = 1u << 3; // kCGWindowListOptionIncludingWindow
+        constexpr uint32_t kImageBestResolution = 1u << 3;       // kCGWindowImageBestResolution
+        CGImageRef image = create_image(CGRectNull,
+                                        kListOptionIncludingWindow,
+                                        static_cast<uint32_t>([window_ windowNumber]),
+                                        kImageBestResolution);
+        if (!image) {
+            return nil;
+        }
+        const NSSize frame = [window_ frame].size;
+        const bool plausible = CGImageGetWidth(image) >= static_cast<size_t>(frame.width) &&
+                               CGImageGetHeight(image) >= static_cast<size_t>(frame.height);
+        NSBitmapImageRep* rep = plausible ? [[NSBitmapImageRep alloc] initWithCGImage:image] : nil;
+        CGImageRelease(image);
+        return rep;
+    }
+
+    static NSBitmapImageRep* capture_view_image(NSView* view) {
+        if (!view) {
+            return nil;
+        }
+        const NSRect bounds = [view bounds];
+        NSBitmapImageRep* rep = [view bitmapImageRepForCachingDisplayInRect:bounds];
+        if (rep) {
+            [view cacheDisplayInRect:bounds toBitmapImageRep:rep];
+        }
+        return rep;
+    }
+
     void setup_menu_bar() {
         NSMenu* mainMenu = [[NSMenu alloc] init];
 

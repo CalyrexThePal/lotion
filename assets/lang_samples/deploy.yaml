@@ -1,0 +1,27 @@
+# Tokyo Night Multi-Language Demo — YAML
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lotion-telemetry
+  labels:
+    app: lotion
+    theme: tokyo-night
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: lotion
+  template:
+    metadata:
+      labels:
+        app: lotion
+    spec:
+      containers:
+        - name: server
+          image: ghcr.io/example/lotion-telemetry:1.0.0
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
