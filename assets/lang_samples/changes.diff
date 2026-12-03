@@ -1,0 +1,12 @@
+diff --git a/src/ui/theme.cpp b/src/ui/theme.cpp
+--- a/src/ui/theme.cpp
++++ b/src/ui/theme.cpp
+@@ -14,7 +14,7 @@ constexpr Theme make_tokyo_night() noexcept {
+     t.id = "tokyo-night";
+ 
+     constexpr auto editor_bg = Color::from_hex(0x1a1b26);
+-    constexpr auto chrome_bg = Color::from_hex(0x1f2335);
++    constexpr auto chrome_bg = Color::from_hex(0x16161e);
+     constexpr auto panel_bg = Color::from_hex(0x1f2335);
+     constexpr auto active_line = Color::from_hex(0x292e42);
+     constexpr auto fg_primary = Color::from_hex(0xc0caf5);

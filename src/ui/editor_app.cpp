@@ -58,6 +58,7 @@ size_t hit_test_byte_col(std::string_view line, float col, int tab_size) {
 constexpr float kCodeLeftPad = 14.0f;
 constexpr float kCodeTopPad = 8.0f;
 constexpr double kCaretBlinkSeconds = 0.53;
+constexpr double kScreenshotSettleSeconds = 1.0;
 
 constexpr std::string_view kWelcomeCpp = R"LOTION(// Welcome to Lotion — Ultrafast Multi-Language Editor (51 Syntaxes • Tokyo Night)
 #include <cstdint>
@@ -258,6 +259,7 @@ bool EditorApp::start() {
 
     if (!options_.screenshot_path.empty()) {
         screenshot_frames_remaining_ = 2;
+        screenshot_not_before_ = window_.monotonic_seconds() + kScreenshotSettleSeconds;
     }
 
     last_caret_reset_ = window_.monotonic_seconds();
@@ -2064,7 +2066,8 @@ bool EditorApp::on_close_request() {
 }
 
 void EditorApp::on_tick(double now_seconds) {
-    if (screenshot_ready_) {
+    // Capture only once the window has finished appearing and scrolling has settled.
+    if (screenshot_ready_ && now_seconds >= screenshot_not_before_ && !animating_scroll_) {
         screenshot_ready_ = false;
         window_.set_animation_active(false);
         window_.capture_screenshot(options_.screenshot_path);
@@ -2098,8 +2101,8 @@ void EditorApp::on_tick(double now_seconds) {
         }
     }
 
-    // Caret blink
-    if (window_focused_) {
+    // Caret blink (held steady while an automated screenshot is pending)
+    if (window_focused_ && options_.screenshot_path.empty()) {
         const double elapsed = now_seconds - last_caret_reset_;
         const bool should_be_visible = (static_cast<int>(elapsed / kCaretBlinkSeconds) % 2) == 0;
         if (should_be_visible != caret_visible_) {

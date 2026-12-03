@@ -318,6 +318,7 @@ private:
     // Automated screenshot countdown (when --screenshot is provided)
     int screenshot_frames_remaining_ = 0;
     bool screenshot_ready_ = false;
+    double screenshot_not_before_ = 0.0; // lets the OS window-open animation finish
 };
 
 } // namespace lotion
