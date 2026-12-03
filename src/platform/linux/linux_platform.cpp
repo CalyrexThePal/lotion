@@ -8,6 +8,16 @@
 #include <X11/cursorfont.h>
 #include <X11/keysym.h>
 
+// <X11/X.h> defines object-like macros that collide with Lotion identifiers:
+// `CursorShape` (the enum in lotion/platform.hpp) and `None` (MouseButton::None).
+// Drop them here; X11's "no resource/atom" value is spelled kXNone below.
+#ifdef CursorShape
+#undef CursorShape
+#endif
+#ifdef None
+#undef None
+#endif
+
 #include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -25,6 +35,9 @@
 namespace lotion {
 
 namespace {
+
+// X11's `None` (0L): the null XID/Atom, e.g. "no property" in SelectionNotify.
+constexpr XID kXNone = 0L;
 
 constexpr int kAnimTimeoutMs = 16;   // ~60 Hz while animating
 constexpr int kIdleTimeoutMs = 500;  // Caret blink rate (~0% idle CPU)
@@ -442,10 +455,10 @@ public:
         while (monotonic_now_seconds() < deadline) {
             XEvent ev{};
             if (XCheckTypedWindowEvent(display_, window_, SelectionNotify, &ev)) {
-                if (ev.xselection.property == None) {
+                if (ev.xselection.property == kXNone) {
                     return {};
                 }
-                Atom actual_type = None;
+                Atom actual_type = kXNone;
                 int actual_format = 0;
                 unsigned long nitems = 0;
                 unsigned long bytes_after = 0;
@@ -789,7 +802,7 @@ private:
                 reply.selection = req.selection;
                 reply.target = req.target;
                 reply.time = req.time;
-                reply.property = None;
+                reply.property = kXNone;
 
                 if (req.selection == atom_clipboard_) {
                     if (req.target == atom_targets_) {
@@ -812,8 +825,8 @@ private:
             }
 
             case SelectionNotify: {
-                if (ev.xselection.selection == atom_xdnd_selection_ && ev.xselection.property != None) {
-                    Atom actual_type = None;
+                if (ev.xselection.selection == atom_xdnd_selection_ && ev.xselection.property != kXNone) {
+                    Atom actual_type = kXNone;
                     int actual_format = 0;
                     unsigned long nitems = 0;
                     unsigned long bytes_after = 0;
@@ -883,22 +896,22 @@ private:
     XIM xim_ = nullptr;
     XIC xic_ = nullptr;
 
-    Atom atom_wm_delete_ = None;
-    Atom atom_net_wm_name_ = None;
-    Atom atom_utf8_string_ = None;
-    Atom atom_gtk_theme_variant_ = None;
-    Atom atom_clipboard_ = None;
-    Atom atom_targets_ = None;
-    Atom atom_lotion_clip_ = None;
-    Atom atom_xdnd_aware_ = None;
-    Atom atom_xdnd_enter_ = None;
-    Atom atom_xdnd_position_ = None;
-    Atom atom_xdnd_status_ = None;
-    Atom atom_xdnd_drop_ = None;
-    Atom atom_xdnd_finished_ = None;
-    Atom atom_xdnd_selection_ = None;
-    Atom atom_xdnd_action_copy_ = None;
-    Atom atom_uri_list_ = None;
+    Atom atom_wm_delete_ = kXNone;
+    Atom atom_net_wm_name_ = kXNone;
+    Atom atom_utf8_string_ = kXNone;
+    Atom atom_gtk_theme_variant_ = kXNone;
+    Atom atom_clipboard_ = kXNone;
+    Atom atom_targets_ = kXNone;
+    Atom atom_lotion_clip_ = kXNone;
+    Atom atom_xdnd_aware_ = kXNone;
+    Atom atom_xdnd_enter_ = kXNone;
+    Atom atom_xdnd_position_ = kXNone;
+    Atom atom_xdnd_status_ = kXNone;
+    Atom atom_xdnd_drop_ = kXNone;
+    Atom atom_xdnd_finished_ = kXNone;
+    Atom atom_xdnd_selection_ = kXNone;
+    Atom atom_xdnd_action_copy_ = kXNone;
+    Atom atom_uri_list_ = kXNone;
     Window xdnd_source_ = 0;
 
     Cursor cursors_[5] = {};
