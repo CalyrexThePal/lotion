@@ -27,7 +27,7 @@ fi
 echo "[lotion] Building Lotion.app directly with ${CXX} (${CONFIG})..."
 ${CXX} -std=c++20 ${OPT_FLAGS} -Wall -Wextra -I"${ROOT_DIR}/include" -c \
     "${ROOT_DIR}/src/main.cpp" -o "${BUILD_DIR}/main.o"
-for f in piece_table document syntax search; do
+for f in piece_table document syntax search encoding; do
     ${CXX} -std=c++20 ${OPT_FLAGS} -Wall -Wextra -Wpedantic -I"${ROOT_DIR}/include" -c \
         "${ROOT_DIR}/src/core/${f}.cpp" -o "${BUILD_DIR}/${f}.o"
 done
@@ -43,7 +43,7 @@ done
 
 ${CXX} -fobjc-arc \
     "${BUILD_DIR}/main.o" \
-    "${BUILD_DIR}/piece_table.o" "${BUILD_DIR}/document.o" "${BUILD_DIR}/syntax.o" "${BUILD_DIR}/search.o" \
+    "${BUILD_DIR}/piece_table.o" "${BUILD_DIR}/document.o" "${BUILD_DIR}/syntax.o" "${BUILD_DIR}/search.o" "${BUILD_DIR}/encoding.o" \
     "${BUILD_DIR}/theme.o" "${BUILD_DIR}/components.o" "${BUILD_DIR}/editor_app.o" \
     "${BUILD_DIR}/macos_renderer.o" "${BUILD_DIR}/macos_platform.o" \
     -framework Cocoa -framework CoreGraphics -framework CoreText -framework CoreFoundation \
@@ -57,7 +57,7 @@ fi
 ${CXX} -std=c++20 ${OPT_FLAGS} -Wall -Wextra -Wpedantic \
     -I"${ROOT_DIR}/include" \
     "${ROOT_DIR}/tests/core_tests.cpp" \
-    "${BUILD_DIR}/piece_table.o" "${BUILD_DIR}/document.o" "${BUILD_DIR}/syntax.o" "${BUILD_DIR}/search.o" \
+    "${BUILD_DIR}/piece_table.o" "${BUILD_DIR}/document.o" "${BUILD_DIR}/syntax.o" "${BUILD_DIR}/search.o" "${BUILD_DIR}/encoding.o" \
     -o "${BUILD_DIR}/lotion_core_tests"
 
 echo "[lotion] Built ${BUILD_DIR}/Lotion.app and ${BUILD_DIR}/lotion_core_tests"

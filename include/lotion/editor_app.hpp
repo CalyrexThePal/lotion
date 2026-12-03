@@ -29,6 +29,9 @@ struct AppLaunchOptions {
     bool language_picker = false;
     std::string initial_find_query;
     std::string screenshot_path;
+    // Decode files given on the command line with this encoding instead of
+    // auto-detecting it (e.g. --encoding gbk).
+    std::optional<TextEncoding> encoding;
     uint32_t width = 1280;
     uint32_t height = 800;
 };
@@ -180,7 +183,9 @@ public:
     const Theme& theme() const noexcept { return get_theme(theme_variant_); }
 
     void new_tab();
-    bool open_file(const std::string& path);
+    bool open_file(const std::string& path, std::optional<TextEncoding> encoding = std::nullopt);
+    bool reopen_active_tab_with_encoding(TextEncoding encoding);
+    bool save_active_tab_with_encoding(TextEncoding encoding);
     bool open_folder(const std::string& path);
     bool save_active_tab(bool save_as = false);
     void close_tab(size_t index);

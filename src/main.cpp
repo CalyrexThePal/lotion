@@ -79,6 +79,8 @@ void print_usage() {
         << "  --palette                    Open Command Palette on launch\n"
         << "  --languages                  Open 51-language Syntax Selector on launch\n"
         << "  --find [query]               Open Find overlay on launch\n"
+        << "  --encoding <name>            Open files as utf-8|utf-8-bom|utf-16le|utf-16be|\n"
+        << "                               gb18030 (gbk/gb2312)|big5 (default: auto-detect)\n"
         << "  --screenshot <path>          Capture window screenshot and exit\n"
         << "  -h, --help                   Show this help message\n";
 }
@@ -157,6 +159,12 @@ int main(int argc, char** argv) {
             options.folder = val;
         } else if (next_value("--geometry", val)) {
             parse_geometry(val, options.width, options.height);
+        } else if (next_value("--encoding", val)) {
+            if (const auto enc = lotion::parse_encoding_name(val)) {
+                options.encoding = *enc;
+            } else {
+                std::cerr << "lotion: unknown encoding '" << val << "', using auto-detection.\n";
+            }
         } else if (next_value("--screenshot", val)) {
             options.screenshot_path = val;
         } else if (arg == "--sidebar") {

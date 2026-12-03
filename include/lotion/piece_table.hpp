@@ -33,6 +33,8 @@ size_t utf8_char_len(unsigned char lead_byte) noexcept;
 size_t utf8_next_char(std::string_view text, size_t byte_pos) noexcept;
 size_t utf8_prev_char(std::string_view text, size_t byte_pos) noexcept;
 size_t utf8_codepoint_count(std::string_view text) noexcept;
+// Visual columns count tabs to the next tab stop and CJK / fullwidth characters
+// as two cells, matching how the editor lays text out on its monospace grid.
 size_t utf8_byte_to_visual_col(std::string_view line, size_t byte_col, int tab_size = 4) noexcept;
 size_t utf8_visual_col_to_byte(std::string_view line, size_t visual_col, int tab_size = 4) noexcept;
 
