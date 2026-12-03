@@ -1,5 +1,7 @@
 #include "lotion/piece_table.hpp"
 
+#include "lotion/encoding.hpp"
+
 #include <algorithm>
 #include <cassert>
 
@@ -45,6 +47,17 @@ size_t utf8_codepoint_count(std::string_view text) noexcept {
     return count;
 }
 
+// Monospace cells taken by the character starting at line[i] (which ends at
+// `next`): 2 for CJK / fullwidth characters, else 1.
+static size_t utf8_char_cells(std::string_view line, size_t i, size_t next) noexcept {
+    if (static_cast<unsigned char>(line[i]) < 0xE1u) {
+        return 1; // ASCII, Latin, Greek, Cyrillic, ... (nothing wide below U+1100)
+    }
+    size_t len = 0;
+    const char32_t cp = utf8_decode_at(line, i, &len);
+    return (i + len == next) ? static_cast<size_t>(codepoint_display_width(cp)) : 1;
+}
+
 size_t utf8_byte_to_visual_col(std::string_view line, size_t byte_col, int tab_size) noexcept {
     if (tab_size <= 0) tab_size = 4;
     const size_t limit = std::min(byte_col, line.size());
@@ -56,8 +69,9 @@ size_t utf8_byte_to_visual_col(std::string_view line, size_t byte_col, int tab_s
             visual += ts - (visual % ts);
             ++i;
         } else {
-            i = utf8_next_char(line, i);
-            ++visual;
+            const size_t next = utf8_next_char(line, i);
+            visual += utf8_char_cells(line, i, next);
+            i = next;
         }
     }
     return visual;
@@ -81,8 +95,14 @@ size_t utf8_visual_col_to_byte(std::string_view line, size_t visual_col, int tab
             visual = next_visual;
             ++i;
         } else {
-            i = utf8_next_char(line, i);
-            ++visual;
+            const size_t next = utf8_next_char(line, i);
+            const size_t cells = utf8_char_cells(line, i, next);
+            if (visual + cells > visual_col) {
+                // Target lands inside a wide character: snap to its nearer edge
+                return (visual_col - visual) * 2 < cells ? i : next;
+            }
+            visual += cells;
+            i = next;
         }
     }
     return i;

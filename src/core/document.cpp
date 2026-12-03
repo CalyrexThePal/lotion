@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <numeric>
 #include <set>
@@ -10,6 +11,33 @@
 namespace lotion {
 
 namespace {
+
+// Paths are UTF-8 throughout Lotion. Build std::filesystem::path from char8_t
+// so that on Windows a Chinese (or any non-ANSI) file name is not mangled by
+// the active code page, as a plain std::string path would be.
+std::filesystem::path path_from_utf8(const std::string& utf8) {
+    return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
+}
+
+bool read_all_bytes(const std::string& path, std::string& out, std::string* error_out) {
+    std::ifstream file(path_from_utf8(path), std::ios::binary | std::ios::ate);
+    if (!file.is_open()) {
+        if (error_out) *error_out = "Failed to open file: " + path;
+        return false;
+    }
+    const std::streamsize size = file.tellg();
+    if (size < 0) {
+        if (error_out) *error_out = "Failed to determine file size: " + path;
+        return false;
+    }
+    out.assign(static_cast<size_t>(size), '\0');
+    file.seekg(0, std::ios::beg);
+    if (size > 0 && !file.read(out.data(), size)) {
+        if (error_out) *error_out = "Failed to read file: " + path;
+        return false;
+    }
+    return true;
+}
 
 std::string basename_of(const std::string& path) {
     if (path.empty()) return "Untitled";
@@ -94,7 +122,7 @@ uint64_t Document::now_ms() {
 void Document::set_text(std::string text, std::string display_name, LanguageId lang) {
     file_path_.clear();
     display_name_ = display_name.empty() ? "Untitled" : std::move(display_name);
-    encoding_ = "UTF-8";
+    encoding_ = TextEncoding::UTF8;
     load_time_ms_ = 0.0;
 
     buffer_.reset(std::move(text));
@@ -110,38 +138,36 @@ void Document::set_text(std::string text, std::string display_name, LanguageId l
     saved_state_id_ = buffer_.content_state_id();
 }
 
-bool Document::load_from_file(const std::string& path, std::string* error_out) {
+bool Document::load_from_file(const std::string& path, std::string* error_out,
+                              std::optional<TextEncoding> forced_encoding) {
     const auto t0 = std::chrono::steady_clock::now();
 
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file.is_open()) {
-        if (error_out) *error_out = "Failed to open file: " + path;
+    std::string raw;
+    if (!read_all_bytes(path, raw, error_out)) {
         return false;
     }
 
-    const std::streamsize size = file.tellg();
-    if (size < 0) {
-        if (error_out) *error_out = "Failed to determine file size: " + path;
+    TextEncoding enc = forced_encoding ? *forced_encoding : detect_encoding(raw);
+    if (enc == TextEncoding::UTF8 && raw.starts_with("\xEF\xBB\xBF")) {
+        enc = TextEncoding::UTF8_BOM; // keep the BOM on save
+    }
+    std::string content;
+    std::string decode_error;
+    const bool decoded = decode_to_utf8(raw, enc, content, &decode_error);
+    if (!decoded && !forced_encoding && (enc == TextEncoding::UTF8 || enc == TextEncoding::UTF8_BOM)) {
+        // Unknown / binary-ish data: keep the bytes untouched (minus a UTF-8
+        // BOM) so that saving an unedited file never changes it.
+        content = std::move(raw);
+        if (enc == TextEncoding::UTF8_BOM) content.erase(0, 3);
+    } else if (!decoded) {
+        if (error_out) {
+            *error_out = "Cannot read " + basename_of(path) + " as " + std::string(encoding_name(enc)) +
+                         ": " + decode_error;
+        }
         return false;
     }
 
-    std::string content(static_cast<size_t>(size), '\0');
-    file.seekg(0, std::ios::beg);
-    if (size > 0 && !file.read(content.data(), size)) {
-        if (error_out) *error_out = "Failed to read file: " + path;
-        return false;
-    }
-
-    encoding_ = "UTF-8";
-    // Strip UTF-8 BOM if present
-    if (content.size() >= 3 &&
-        static_cast<unsigned char>(content[0]) == 0xEFu &&
-        static_cast<unsigned char>(content[1]) == 0xBBu &&
-        static_cast<unsigned char>(content[2]) == 0xBFu) {
-        content.erase(0, 3);
-        encoding_ = "UTF-8 BOM";
-    }
-
+    encoding_ = enc;
     file_path_ = path;
     display_name_ = basename_of(path);
     buffer_.reset(std::move(content));
@@ -159,6 +185,21 @@ bool Document::load_from_file(const std::string& path, std::string* error_out) {
     return true;
 }
 
+bool Document::reload_with_encoding(TextEncoding enc, std::string* error_out) {
+    if (file_path_.empty()) {
+        if (error_out) *error_out = "Document has not been saved to a file";
+        return false;
+    }
+    const LanguageId lang = language_;
+    const TextPosition caret = primary_position();
+    if (!load_from_file(file_path_, error_out, enc)) {
+        return false;
+    }
+    set_language(lang); // keep a manually chosen syntax
+    set_cursor(TextPosition{std::min(caret.line, line_count() - 1), 0});
+    return true;
+}
+
 bool Document::save_to_file(const std::string& path, std::string* error_out) {
     const std::string target = path.empty() ? file_path_ : path;
     if (target.empty()) {
@@ -166,20 +207,20 @@ bool Document::save_to_file(const std::string& path, std::string* error_out) {
         return false;
     }
 
-    std::ofstream file(target, std::ios::binary | std::ios::trunc);
+    // Encode before touching the file, so an unrepresentable character (e.g.
+    // a simplified-only hanzi in a Big5 file) never truncates the original.
+    std::string bytes;
+    if (!encode_from_utf8(buffer_.text(), encoding_, bytes, error_out)) {
+        return false;
+    }
+
+    std::ofstream file(path_from_utf8(target), std::ios::binary | std::ios::trunc);
     if (!file.is_open()) {
         if (error_out) *error_out = "Failed to open file for writing: " + target;
         return false;
     }
-
-    if (encoding_ == "UTF-8 BOM") {
-        const char bom[3] = {'\xEF', '\xBB', '\xBF'};
-        file.write(bom, 3);
-    }
-
-    const std::string full = buffer_.text();
-    if (!full.empty()) {
-        file.write(full.data(), static_cast<std::streamsize>(full.size()));
+    if (!bytes.empty()) {
+        file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     }
     if (!file.good()) {
         if (error_out) *error_out = "Failed while writing file: " + target;

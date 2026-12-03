@@ -1,4 +1,5 @@
 #include "lotion/document.hpp"
+#include "lotion/encoding.hpp"
 #include "lotion/piece_table.hpp"
 #include "lotion/search.hpp"
 #include "lotion/syntax.hpp"
@@ -7,6 +8,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <random>
@@ -267,6 +269,236 @@ void test_document_file_io_and_dirty() {
 
     std::error_code ec;
     std::filesystem::remove(tmp, ec);
+}
+
+// --- Chinese / multi-encoding text files -----------------------------------
+// Byte fixtures were produced with Python's reference codecs (gb18030, cp950,
+// utf-16) so these tests check against an independent implementation.
+
+std::string read_file_bytes(const std::filesystem::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
+
+void write_file_bytes(const std::filesystem::path& p, const std::string& bytes) {
+    std::ofstream f(p, std::ios::binary | std::ios::trunc);
+    f.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+}
+
+std::string path_utf8(const std::filesystem::path& p) {
+    const std::u8string s = p.u8string();
+    return std::string(reinterpret_cast<const char*>(s.data()), s.size());
+}
+
+// "中文测试，你好！\r\n第二行：GBK 编码。\r\n" in GBK / GB18030
+const std::string kGbBytes =
+    "\xD6\xD0\xCE\xC4\xB2\xE2\xCA\xD4\xA3\xAC\xC4\xE3\xBA\xC3\xA3\xA1\x0D\x0A"
+    "\xB5\xDA\xB6\xFE\xD0\xD0\xA3\xBAGBK \xB1\xE0\xC2\xEB\xA1\xA3\x0D\x0A";
+const std::string kGbUtf8 =
+    "\xE4\xB8\xAD\xE6\x96\x87\xE6\xB5\x8B\xE8\xAF\x95\xEF\xBC\x8C\xE4\xBD\xA0\xE5\xA5\xBD\xEF\xBC\x81\r\n"
+    "\xE7\xAC\xAC\xE4\xBA\x8C\xE8\xA1\x8C\xEF\xBC\x9AGBK \xE7\xBC\x96\xE7\xA0\x81\xE3\x80\x82\r\n";
+// "中文測試，你好！\r\n繁體中文的檔案。\r\n" in Big5 / CP950
+const std::string kBig5Bytes =
+    "\xA4\xA4\xA4\xE5\xB4\xFA\xB8\xD5\xA1" "A\xA7" "A\xA6n\xA1I\x0D\x0A"
+    "\xC1" "c\xC5\xE9\xA4\xA4\xA4\xE5\xAA\xBA\xC0\xC9\xAE\xD7\xA1" "C\x0D\x0A";
+const std::string kBig5Utf8 =
+    "\xE4\xB8\xAD\xE6\x96\x87\xE6\xB8\xAC\xE8\xA9\xA6\xEF\xBC\x8C\xE4\xBD\xA0\xE5\xA5\xBD\xEF\xBC\x81\r\n"
+    "\xE7\xB9\x81\xE9\xAB\x94\xE4\xB8\xAD\xE6\x96\x87\xE7\x9A\x84\xE6\xAA\x94\xE6\xA1\x88\xE3\x80\x82\r\n";
+
+void test_encoding_detect_and_decode() {
+    CHECK(detect_encoding("plain ascii\n") == TextEncoding::UTF8);
+    CHECK(detect_encoding(kGbUtf8) == TextEncoding::UTF8);
+    CHECK(detect_encoding("\xEF\xBB\xBF" + kGbUtf8) == TextEncoding::UTF8_BOM);
+    CHECK(detect_encoding(kGbBytes) == TextEncoding::GB18030);
+    CHECK(detect_encoding(kBig5Bytes) == TextEncoding::Big5);
+    // Shortest ambiguous inputs: "中文" in Big5 vs GBK
+    CHECK(detect_encoding("\xA4\xA4\xA4\xE5") == TextEncoding::Big5);
+    CHECK(detect_encoding("\xD6\xD0\xCE\xC4") == TextEncoding::GB18030);
+    // UTF-16 with BOM ("中文测试") and BOM-less ASCII-heavy UTF-16
+    CHECK(detect_encoding(std::string("\xFF\xFE-N\x87" "eKm\xD5\x8B", 10)) == TextEncoding::UTF16LE);
+    CHECK(detect_encoding(std::string("\xFE\xFFN-e\x87", 6)) == TextEncoding::UTF16BE);
+    CHECK(detect_encoding(std::string("h\0i\0!\0\n\0", 8)) == TextEncoding::UTF16LE);
+    CHECK(detect_encoding(std::string("\x80\xFF\x00\x01", 4)) == TextEncoding::UTF8); // binary: not UTF-16
+
+    std::string out;
+    CHECK(decode_to_utf8(kGbBytes, TextEncoding::GB18030, out));
+    CHECK_EQ(out, kGbUtf8);
+    CHECK(decode_to_utf8(kBig5Bytes, TextEncoding::Big5, out));
+    CHECK_EQ(out, kBig5Utf8);
+    CHECK(decode_to_utf8(std::string("\xFF\xFE-N\x87" "eKm\xD5\x8B", 10), TextEncoding::UTF16LE, out));
+    CHECK_EQ(out, std::string("\xE4\xB8\xAD\xE6\x96\x87\xE6\xB5\x8B\xE8\xAF\x95"));
+    CHECK(decode_to_utf8(std::string("\xFE\xFFN-e\x87", 6), TextEncoding::UTF16BE, out));
+    CHECK_EQ(out, std::string("\xE4\xB8\xAD\xE6\x96\x87"));
+    // GB18030 four-byte codes: "€😀ḿ" (U+20AC is two-byte A2E3; U+1F600 and U+1E3F are four-byte)
+    CHECK(decode_to_utf8("\xA2\xE3\x94" "9\xFC" "6\x81" "5\xF4" "7", TextEncoding::GB18030, out));
+    CHECK_EQ(out, std::string("\xE2\x82\xAC\xF0\x9F\x98\x80\xE1\xB8\xBF"));
+
+    // Strictness: truncated / invalid sequences are rejected with a message
+    std::string err;
+    CHECK(!decode_to_utf8("\xD6", TextEncoding::GB18030, out, &err));
+    CHECK(!err.empty());
+    CHECK(!decode_to_utf8(std::string("\xFF\xFE\x00\xD8", 4), TextEncoding::UTF16LE, out, &err)); // lone surrogate
+    CHECK(!decode_to_utf8("\xC3", TextEncoding::UTF8, out, &err));
+
+    CHECK(parse_encoding_name("GBK") == TextEncoding::GB18030);
+    CHECK(parse_encoding_name("gb2312") == TextEncoding::GB18030);
+    CHECK(parse_encoding_name("CP950") == TextEncoding::Big5);
+    CHECK(parse_encoding_name("utf-16") == TextEncoding::UTF16LE);
+    CHECK(parse_encoding_name("UTF-8 BOM") == TextEncoding::UTF8_BOM);
+    CHECK(!parse_encoding_name("shift_jis").has_value());
+    for (const TextEncoding enc : kAllEncodings) {
+        CHECK(parse_encoding_name(encoding_name(enc)) == enc);
+    }
+}
+
+void test_encoding_encode_round_trips() {
+    std::string bytes;
+    CHECK(encode_from_utf8(kGbUtf8, TextEncoding::GB18030, bytes));
+    CHECK_EQ(bytes, kGbBytes);
+    CHECK(encode_from_utf8(kBig5Utf8, TextEncoding::Big5, bytes));
+    CHECK_EQ(bytes, kBig5Bytes);
+    CHECK(encode_from_utf8("\xE2\x82\xAC\xF0\x9F\x98\x80\xE1\xB8\xBF", TextEncoding::GB18030, bytes));
+    CHECK_EQ(bytes, std::string("\xA2\xE3\x94" "9\xFC" "6\x81" "5\xF4" "7"));
+    CHECK(encode_from_utf8("\xE4\xB8\xAD\xE6\x96\x87", TextEncoding::UTF16BE, bytes));
+    CHECK_EQ(bytes, std::string("\xFE\xFFN-e\x87", 6));
+
+    // Simplified "简体" has no Big5 code: saving must fail with a clear message
+    std::string err;
+    CHECK(!encode_from_utf8("ok\n\xE7\xAE\x80\xE4\xBD\x93", TextEncoding::Big5, bytes, &err));
+    CHECK(err.find("U+7B80") != std::string::npos);
+    CHECK(err.find("line 2") != std::string::npos);
+
+    // Every Unicode scalar value survives GB18030 and UTF-16 round trips
+    std::string all;
+    for (char32_t cp = 1; cp <= 0x10FFFF; ++cp) {
+        if (cp >= 0xD800 && cp <= 0xDFFF) continue;
+        if (cp < 0x80) { all.push_back(static_cast<char>(cp)); }
+        else if (cp < 0x800) { all.push_back(static_cast<char>(0xC0 | (cp >> 6))); all.push_back(static_cast<char>(0x80 | (cp & 0x3F))); }
+        else if (cp < 0x10000) { all.push_back(static_cast<char>(0xE0 | (cp >> 12))); all.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F))); all.push_back(static_cast<char>(0x80 | (cp & 0x3F))); }
+        else { all.push_back(static_cast<char>(0xF0 | (cp >> 18))); all.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F))); all.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F))); all.push_back(static_cast<char>(0x80 | (cp & 0x3F))); }
+    }
+    for (const TextEncoding enc : {TextEncoding::GB18030, TextEncoding::UTF16LE, TextEncoding::UTF16BE}) {
+        std::string encoded;
+        std::string decoded;
+        CHECK(encode_from_utf8(all, enc, encoded));
+        CHECK(decode_to_utf8(encoded, enc, decoded));
+        CHECK(decoded == all);
+    }
+
+    // Every two-byte Big5 code decodes, and re-encodes to a code with the same character
+    for (int lead = 0x81; lead <= 0xFE; ++lead) {
+        for (int trail = 0x40; trail <= 0xFE; ++trail) {
+            const std::string code{static_cast<char>(lead), static_cast<char>(trail)};
+            std::string utf8;
+            if (!decode_to_utf8(code, TextEncoding::Big5, utf8)) continue;
+            std::string back;
+            std::string again;
+            CHECK(encode_from_utf8(utf8, TextEncoding::Big5, back));
+            CHECK(decode_to_utf8(back, TextEncoding::Big5, again));
+            CHECK_EQ(again, utf8);
+        }
+    }
+}
+
+void test_document_chinese_files() {
+    namespace fs = std::filesystem;
+    // Chinese directory and file names: "测试文件.txt" inside "中文"
+    const fs::path dir = fs::temp_directory_path() / fs::path(u8"lotion_中文");
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    const fs::path gb_path = dir / fs::path(u8"测试文件.txt");
+    const fs::path big5_path = dir / fs::path(u8"big5.txt");
+    write_file_bytes(gb_path, kGbBytes);
+    write_file_bytes(big5_path, kBig5Bytes);
+
+    // GBK file with a Chinese file name: auto-detected, decoded, saved back unchanged
+    Document gb;
+    std::string err;
+    CHECK(gb.load_from_file(path_utf8(gb_path), &err));
+    CHECK(gb.encoding_id() == TextEncoding::GB18030);
+    CHECK_EQ(std::string(gb.encoding()), std::string("GB18030"));
+    CHECK_EQ(gb.display_name(), std::string("\xE6\xB5\x8B\xE8\xAF\x95\xE6\x96\x87\xE4\xBB\xB6.txt"));
+    CHECK_EQ(gb.buffer().text(), kGbUtf8);
+    CHECK_EQ(gb.line_count(), static_cast<size_t>(3));
+    CHECK(gb.line_ending() == LineEnding::CRLF);
+    CHECK(gb.save_to_file());
+    CHECK_EQ(read_file_bytes(gb_path), kGbBytes);
+
+    // Edits are saved in the file's own encoding
+    gb.set_cursor(TextPosition{2, 0});
+    gb.insert_text("\xE4\xB8\xAD"); // "中"
+    CHECK(gb.save_to_file());
+    CHECK_EQ(read_file_bytes(gb_path), kGbBytes + "\xD6\xD0");
+
+    // "Save with Encoding": convert to UTF-8 and the file is re-read as UTF-8
+    gb.set_encoding(TextEncoding::UTF8);
+    CHECK(gb.save_to_file());
+    CHECK_EQ(read_file_bytes(gb_path), kGbUtf8 + "\xE4\xB8\xAD");
+    Document reread;
+    CHECK(reread.load_from_file(path_utf8(gb_path)));
+    CHECK(reread.encoding_id() == TextEncoding::UTF8);
+
+    // Big5: detected; an unrepresentable character fails the save without
+    // truncating or changing the original file
+    Document b5;
+    CHECK(b5.load_from_file(path_utf8(big5_path)));
+    CHECK(b5.encoding_id() == TextEncoding::Big5);
+    CHECK_EQ(b5.buffer().text(), kBig5Utf8);
+    b5.set_cursor(TextPosition{2, 0});
+    b5.insert_text("\xE7\xAE\x80"); // simplified "简"
+    err.clear();
+    CHECK(!b5.save_to_file("", &err));
+    CHECK(!err.empty());
+    CHECK_EQ(read_file_bytes(big5_path), kBig5Bytes);
+
+    // "Reopen with Encoding": force a decoding, and reject one that does not fit
+    Document forced;
+    CHECK(forced.load_from_file(path_utf8(big5_path), nullptr, TextEncoding::GB18030));
+    CHECK(forced.encoding_id() == TextEncoding::GB18030); // mojibake, but as requested
+    CHECK(forced.reload_with_encoding(TextEncoding::Big5));
+    CHECK_EQ(forced.buffer().text(), kBig5Utf8);
+    CHECK(!forced.reload_with_encoding(TextEncoding::UTF8, &err));
+    CHECK(forced.encoding_id() == TextEncoding::Big5); // unchanged on failure
+
+    // Undecodable bytes with no forced encoding still open and round-trip verbatim
+    const fs::path bin_path = dir / "binary.dat";
+    const std::string junk("\x80\xFF\x00\x01", 4);
+    write_file_bytes(bin_path, junk);
+    Document bin;
+    CHECK(bin.load_from_file(path_utf8(bin_path)));
+    CHECK(bin.save_to_file());
+    CHECK_EQ(read_file_bytes(bin_path), junk);
+
+    fs::remove_all(dir, ec);
+}
+
+void test_cjk_visual_columns() {
+    const std::string line = "a\xE4\xB8\xAD" "b\tc"; // "a中b\tc"
+    CHECK_EQ(utf8_byte_to_visual_col(line, 0, 4), static_cast<size_t>(0));
+    CHECK_EQ(utf8_byte_to_visual_col(line, 1, 4), static_cast<size_t>(1));
+    CHECK_EQ(utf8_byte_to_visual_col(line, 4, 4), static_cast<size_t>(3)); // "中" is two cells
+    CHECK_EQ(utf8_byte_to_visual_col(line, 5, 4), static_cast<size_t>(4)); // tab stop at 4 -> 'b' ends at 4
+    CHECK_EQ(utf8_byte_to_visual_col(line, 6, 4), static_cast<size_t>(8));
+    CHECK_EQ(utf8_visual_col_to_byte(line, 1, 4), static_cast<size_t>(1));
+    CHECK_EQ(utf8_visual_col_to_byte(line, 3, 4), static_cast<size_t>(4));
+    CHECK_EQ(utf8_visual_col_to_byte(line, 2, 4), static_cast<size_t>(4)); // middle of "中" snaps to an edge
+    CHECK_EQ(utf8_visual_col_to_byte(line, 8, 4), static_cast<size_t>(6));
+
+    CHECK_EQ(codepoint_display_width(U'a'), 1);
+    CHECK_EQ(codepoint_display_width(U'é'), 1);
+    CHECK_EQ(codepoint_display_width(U'中'), 2);    // 中
+    CHECK_EQ(codepoint_display_width(U'，'), 2);    // fullwidth comma
+    CHECK_EQ(codepoint_display_width(U'。'), 2);    // ideographic full stop
+    CHECK_EQ(codepoint_display_width(U'\U00020000'), 2); // CJK Ext. B
+    CHECK_EQ(codepoint_display_width(U'｡'), 1);    // halfwidth katakana punctuation
+
+    // Vertical caret motion keeps the visual column across CJK lines
+    Document doc("\xE4\xB8\xAD\xE6\x96\x87\xE6\xB5\x8B\xE8\xAF\x95\nabcdefgh\n", "t.txt", LanguageId::PlainText);
+    doc.set_cursor(TextPosition{0, 6}); // after "中文" = visual col 4
+    doc.move_down();
+    CHECK_EQ(doc.primary_position().col, static_cast<size_t>(4));
+    doc.move_up();
+    CHECK_EQ(doc.primary_position().col, static_cast<size_t>(6));
 }
 
 void test_document_multicursor_and_editing() {
@@ -797,6 +1029,10 @@ int main() {
     run_test("PieceTable UTF-8 & CRLF", test_piece_table_utf8_and_crlf);
     run_test("PieceTable undo coalescing & fuzz stress", test_piece_table_undo_coalescing_and_stress);
     run_test("Document file I/O & dirty state", test_document_file_io_and_dirty);
+    run_test("Encoding detection & decoding (GB18030, Big5, UTF-16)", test_encoding_detect_and_decode);
+    run_test("Encoding round trips (all of Unicode via GB18030 / UTF-16)", test_encoding_encode_round_trips);
+    run_test("Document opens & saves Chinese text files", test_document_chinese_files);
+    run_test("CJK double-width visual columns", test_cjk_visual_columns);
     run_test("Document multi-cursor & editing", test_document_multicursor_and_editing);
     run_test("SyntaxHighlighter multi-language & incremental", test_syntax_highlighting);
     run_test("All 51 languages registry, detection & tokenization", test_all_51_languages_registry_and_tokenization);

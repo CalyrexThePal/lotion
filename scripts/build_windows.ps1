@@ -71,7 +71,8 @@ if (-not $DirectGpp -and $cmake) {
         "$RepoRoot\src\core\piece_table.cpp",
         "$RepoRoot\src\core\document.cpp",
         "$RepoRoot\src\core\syntax.cpp",
-        "$RepoRoot\src\core\search.cpp"
+        "$RepoRoot\src\core\search.cpp",
+        "$RepoRoot\src\core\encoding.cpp"
     )
     $uiSources = @(
         "$RepoRoot\src\ui\theme.cpp",

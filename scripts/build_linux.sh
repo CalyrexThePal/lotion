@@ -35,6 +35,7 @@ ${CXX} -std=c++20 ${OPT_FLAGS} -Wall -Wextra -ffunction-sections -fdata-sections
     "${ROOT_DIR}/src/core/document.cpp" \
     "${ROOT_DIR}/src/core/syntax.cpp" \
     "${ROOT_DIR}/src/core/search.cpp" \
+    "${ROOT_DIR}/src/core/encoding.cpp" \
     "${ROOT_DIR}/src/ui/theme.cpp" \
     "${ROOT_DIR}/src/ui/components.cpp" \
     "${ROOT_DIR}/src/ui/editor_app.cpp" \
@@ -51,6 +52,7 @@ ${CXX} -std=c++20 ${OPT_FLAGS} -Wall -Wextra -Wpedantic \
     "${ROOT_DIR}/src/core/document.cpp" \
     "${ROOT_DIR}/src/core/syntax.cpp" \
     "${ROOT_DIR}/src/core/search.cpp" \
+    "${ROOT_DIR}/src/core/encoding.cpp" \
     -o "${BUILD_DIR}/lotion_core_tests"
 
 echo "[lotion] Built ${BUILD_DIR}/lotion and ${BUILD_DIR}/lotion_core_tests"

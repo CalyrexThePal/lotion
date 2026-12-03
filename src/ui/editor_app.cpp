@@ -10,6 +10,23 @@ namespace lotion {
 
 namespace {
 
+// All paths in Lotion are UTF-8 strings. Convert through char8_t so that on
+// Windows file and folder names with Chinese (or any non-ANSI) characters are
+// not mangled by the active code page.
+std::filesystem::path u8_path(const std::string& utf8) {
+    return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
+}
+
+std::string path_u8(const std::filesystem::path& p) {
+    const std::u8string s = p.u8string();
+    return std::string(reinterpret_cast<const char*>(s.data()), s.size());
+}
+
+std::string generic_path_u8(const std::filesystem::path& p) {
+    const std::u8string s = p.generic_u8string();
+    return std::string(reinterpret_cast<const char*>(s.data()), s.size());
+}
+
 constexpr float kCodeLeftPad = 14.0f;
 constexpr float kCodeTopPad = 8.0f;
 constexpr double kCaretBlinkSeconds = 0.53;
@@ -186,7 +203,7 @@ bool EditorApp::start() {
     }
 
     for (const auto& path : options_.files) {
-        open_file(path);
+        open_file(path, options_.encoding);
     }
 
     if (tabs_.empty()) {
@@ -333,6 +350,17 @@ void EditorApp::register_commands() {
             request_redraw();
         }
     });
+    for (const TextEncoding enc : kAllEncodings) {
+        const std::string name(encoding_name(enc));
+        std::string id_suffix;
+        for (char c : name) {
+            if (c != ' ' && c != '-') id_suffix.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        }
+        add("file.reopen_encoding." + id_suffix, "File", "Reopen with Encoding: " + name, "",
+            [this, enc]() { reopen_active_tab_with_encoding(enc); });
+        add("file.save_encoding." + id_suffix, "File", "Save with Encoding: " + name, "",
+            [this, enc]() { save_active_tab_with_encoding(enc); });
+    }
     add("edit.toggle_eol", "Edit", "Convert Line Endings (LF / CRLF)", "", [this]() {
         if (EditorTab* tab = active_tab()) {
             const LineEnding next = (tab->doc.line_ending() == LineEnding::LF) ? LineEnding::CRLF : LineEnding::LF;
@@ -394,7 +422,7 @@ void EditorApp::new_tab() {
     request_redraw();
 }
 
-bool EditorApp::open_file(const std::string& path) {
+bool EditorApp::open_file(const std::string& path, std::optional<TextEncoding> encoding) {
     if (path.empty()) {
         return false;
     }
@@ -402,13 +430,16 @@ bool EditorApp::open_file(const std::string& path) {
     for (size_t i = 0; i < tabs_.size(); ++i) {
         if (!tabs_[i].doc.file_path().empty() && tabs_[i].doc.file_path() == path) {
             switch_tab(i);
+            if (encoding && tabs_[i].doc.encoding_id() != *encoding) {
+                reopen_active_tab_with_encoding(*encoding);
+            }
             return true;
         }
     }
 
     EditorTab tab{};
     std::string err;
-    if (!tab.doc.load_from_file(path, &err)) {
+    if (!tab.doc.load_from_file(path, &err, encoding)) {
         show_toast("Open failed: " + err, 4.0);
         return false;
     }
@@ -416,7 +447,12 @@ bool EditorApp::open_file(const std::string& path) {
     tabs_.push_back(std::move(tab));
     active_tab_ = tabs_.size() - 1;
     update_window_title();
-    show_toast("Opened " + tabs_[active_tab_].doc.display_name());
+    const Document& doc = tabs_[active_tab_].doc;
+    std::string msg = "Opened " + doc.display_name();
+    if (doc.encoding_id() != TextEncoding::UTF8) {
+        msg += " (" + std::string(doc.encoding()) + ")";
+    }
+    show_toast(msg);
     reset_caret_blink();
     request_redraw();
     return true;
@@ -425,11 +461,11 @@ bool EditorApp::open_file(const std::string& path) {
 bool EditorApp::open_folder(const std::string& path) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    if (path.empty() || !fs::exists(path, ec) || !fs::is_directory(path, ec)) {
+    if (path.empty() || !fs::exists(u8_path(path), ec) || !fs::is_directory(u8_path(path), ec)) {
         return false;
     }
-    workspace_folder_ = fs::path(path).lexically_normal().string();
-    workspace_name_ = fs::path(workspace_folder_).filename().string();
+    workspace_folder_ = path_u8(u8_path(path).lexically_normal());
+    workspace_name_ = path_u8(u8_path(workspace_folder_).filename());
     if (workspace_name_.empty()) {
         workspace_name_ = workspace_folder_;
     }
@@ -440,7 +476,7 @@ bool EditorApp::open_folder(const std::string& path) {
     show_sidebar_ = true;
     rebuild_file_tree();
     collect_quick_open_files();
-    show_toast("Folder: " + fs::path(workspace_folder_).filename().string());
+    show_toast("Folder: " + path_u8(u8_path(workspace_folder_).filename()));
     request_redraw();
     return true;
 }
@@ -464,9 +500,9 @@ void EditorApp::scan_directory(const std::string& dir_path, int depth, int max_d
     std::vector<fs::directory_entry> dirs;
     std::vector<fs::directory_entry> files;
 
-    for (const auto& entry : fs::directory_iterator(dir_path, ec)) {
+    for (const auto& entry : fs::directory_iterator(u8_path(dir_path), ec)) {
         if (ec) break;
-        const std::string name = entry.path().filename().string();
+        const std::string name = path_u8(entry.path().filename());
         if (name.empty()) continue;
         if (entry.is_directory(ec)) {
             if (!is_ignored_dir_name(name)) {
@@ -478,7 +514,7 @@ void EditorApp::scan_directory(const std::string& dir_path, int depth, int max_d
     }
 
     auto by_name = [](const fs::directory_entry& a, const fs::directory_entry& b) {
-        return a.path().filename().string() < b.path().filename().string();
+        return a.path().filename().u8string() < b.path().filename().u8string();
     };
     std::sort(dirs.begin(), dirs.end(), by_name);
     std::sort(files.begin(), files.end(), by_name);
@@ -488,22 +524,22 @@ void EditorApp::scan_directory(const std::string& dir_path, int depth, int max_d
         --node_budget;
         const bool expand = (depth < max_depth && dirs.size() <= 8);
         file_tree_.push_back(FileTreeNode{
-            d.path().filename().string(),
-            d.path().string(),
+            path_u8(d.path().filename()),
+            path_u8(d.path()),
             true,
             expand,
             depth
         });
         if (expand) {
-            scan_directory(d.path().string(), depth + 1, max_depth, node_budget);
+            scan_directory(path_u8(d.path()), depth + 1, max_depth, node_budget);
         }
     }
     for (const auto& f : files) {
         if (node_budget == 0) return;
         --node_budget;
         file_tree_.push_back(FileTreeNode{
-            f.path().filename().string(),
-            f.path().string(),
+            path_u8(f.path().filename()),
+            path_u8(f.path()),
             false,
             false,
             depth
@@ -519,23 +555,57 @@ void EditorApp::collect_quick_open_files() {
     }
     std::error_code ec;
     auto it = fs::recursive_directory_iterator(
-        workspace_folder_, fs::directory_options::skip_permission_denied, ec);
+        u8_path(workspace_folder_), fs::directory_options::skip_permission_denied, ec);
     for (; it != fs::recursive_directory_iterator(); it.increment(ec)) {
         if (ec) {
             ec.clear();
             continue;
         }
         if (it->is_directory(ec)) {
-            if (is_ignored_dir_name(it->path().filename().string())) {
+            if (is_ignored_dir_name(path_u8(it->path().filename()))) {
                 it.disable_recursion_pending();
             }
         } else if (it->is_regular_file(ec)) {
-            quick_open_files_.push_back(it->path().string());
+            quick_open_files_.push_back(path_u8(it->path()));
             if (quick_open_files_.size() >= 3000) {
                 break;
             }
         }
     }
+}
+
+bool EditorApp::reopen_active_tab_with_encoding(TextEncoding encoding) {
+    EditorTab* tab = active_tab();
+    if (!tab) {
+        return false;
+    }
+    std::string err;
+    if (!tab->doc.reload_with_encoding(encoding, &err)) {
+        show_toast("Reopen failed: " + err, 4.0);
+        return false;
+    }
+    tab->search_revision = static_cast<uint64_t>(-1);
+    update_window_title();
+    show_toast("Reopened as " + std::string(encoding_name(encoding)));
+    reset_caret_blink();
+    request_redraw();
+    return true;
+}
+
+bool EditorApp::save_active_tab_with_encoding(TextEncoding encoding) {
+    EditorTab* tab = active_tab();
+    if (!tab) {
+        return false;
+    }
+    const TextEncoding previous = tab->doc.encoding_id();
+    tab->doc.set_encoding(encoding);
+    if (!save_active_tab(false)) {
+        tab->doc.set_encoding(previous);
+        request_redraw();
+        return false;
+    }
+    show_toast("Saved " + tab->doc.display_name() + " as " + std::string(encoding_name(encoding)));
+    return true;
 }
 
 bool EditorApp::save_active_tab(bool save_as) {
@@ -883,13 +953,13 @@ void EditorApp::rebuild_palette_items() {
         }
         for (const auto& fp : quick_open_files_) {
             std::error_code ec;
-            const std::string rel = fs::relative(fp, workspace_folder_, ec).generic_string();
-            candidates.emplace_back(rel.empty() ? fs::path(fp).filename().string() : rel, fp);
+            const std::string rel = generic_path_u8(fs::relative(u8_path(fp), u8_path(workspace_folder_), ec));
+            candidates.emplace_back(rel.empty() ? path_u8(u8_path(fp).filename()) : rel, fp);
         }
 
         for (size_t i = 0; i < candidates.size(); ++i) {
             const auto& [label, full_path] = candidates[i];
-            const std::string detail = full_path.empty() ? "open tab" : fs::path(full_path).parent_path().filename().string();
+            const std::string detail = full_path.empty() ? "open tab" : path_u8(u8_path(full_path).parent_path().filename());
             if (palette_query_.empty()) {
                 palette_items_.push_back(PaletteItem{label, detail, "", {}, 0, full_path.empty() ? static_cast<int>(i) : -1, full_path, LanguageId::PlainText, false});
             } else {

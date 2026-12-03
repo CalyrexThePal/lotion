@@ -1,10 +1,12 @@
 #pragma once
 
+#include "lotion/encoding.hpp"
 #include "lotion/piece_table.hpp"
 #include "lotion/syntax.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,9 +42,14 @@ public:
                       std::string display_name = "Untitled",
                       LanguageId lang = LanguageId::PlainText);
 
-    // File I/O
-    bool load_from_file(const std::string& path, std::string* error_out = nullptr);
+    // File I/O. Paths are UTF-8. The on-disk encoding (UTF-8, UTF-16, GB18030/GBK,
+    // Big5) is auto-detected unless forced, and preserved on save.
+    bool load_from_file(const std::string& path, std::string* error_out = nullptr,
+                        std::optional<TextEncoding> forced_encoding = std::nullopt);
     bool save_to_file(const std::string& path = "", std::string* error_out = nullptr);
+    // Re-reads file_path() decoding it as `enc` (Sublime's "Reopen with Encoding").
+    // Discards unsaved edits and undo history.
+    bool reload_with_encoding(TextEncoding enc, std::string* error_out = nullptr);
     void set_text(std::string text,
                   std::string display_name = "Untitled",
                   LanguageId lang = LanguageId::PlainText);
@@ -69,7 +76,10 @@ public:
     LanguageId language() const noexcept { return language_; }
     void set_language(LanguageId lang);
 
-    const std::string& encoding() const noexcept { return encoding_; }
+    std::string_view encoding() const noexcept { return encoding_name(encoding_); }
+    TextEncoding encoding_id() const noexcept { return encoding_; }
+    // Encoding used by the next save_to_file() ("Save with Encoding").
+    void set_encoding(TextEncoding enc) noexcept { encoding_ = enc; }
     LineEnding line_ending() const noexcept { return buffer_.line_ending(); }
     void set_line_ending(LineEnding le) noexcept { buffer_.set_line_ending(le); }
     void convert_line_endings(LineEnding target);
@@ -164,7 +174,7 @@ private:
 
     std::string file_path_;
     std::string display_name_ = "Untitled";
-    std::string encoding_ = "UTF-8";
+    TextEncoding encoding_ = TextEncoding::UTF8;
     LanguageId language_ = LanguageId::PlainText;
 
     int tab_size_ = 4;

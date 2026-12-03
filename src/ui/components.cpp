@@ -1,4 +1,5 @@
 #include "lotion/editor_app.hpp"
+#include "lotion/encoding.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -104,12 +105,89 @@ ExpandedLine expand_line_tabs(std::string_view raw, int tab_size) {
                 out.byte_map[i + k] = mapped;
                 out.text.push_back(raw[i + k]);
             }
-            ++visual_col;
+            // Wide (CJK) characters take two cells, so later tab stops line up
+            size_t cells = 1;
+            if (ch >= 0xE1u) {
+                size_t len = 0;
+                const char32_t cp = utf8_decode_at(raw, i, &len);
+                if (len == char_len) {
+                    cells = static_cast<size_t>(codepoint_display_width(cp));
+                }
+            }
+            visual_col += cells;
             i += char_len;
         }
     }
     out.byte_map[raw.size()] = static_cast<uint32_t>(out.text.size());
     return out;
+}
+
+// True if the line holds any East Asian wide character (CJK, kana, Hangul,
+// fullwidth forms), i.e. one that occupies two monospace cells.
+bool line_has_wide_chars(std::string_view text) {
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (static_cast<unsigned char>(text[i]) >= 0xE1u) {
+            size_t len = 0;
+            if (codepoint_display_width(utf8_decode_at(text, i, &len)) == 2) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Draws a (tab-expanded) line so every character starts exactly on its
+// monospace cell: runs of narrow characters are drawn together, and each wide
+// character is drawn on its own at the start of its two cells. This keeps the
+// caret, selection and mouse hit-testing (which assume 1 or 2 cells per
+// character) aligned with the glyphs even when the CJK fallback font's advance
+// is not exactly twice the code font's.
+void draw_runs_on_cell_grid(Renderer& r,
+                            std::string_view text,
+                            Point origin,
+                            const std::vector<TextRun>& runs,
+                            float cell_w,
+                            Color fallback) {
+    std::vector<TextRun> seg_runs;
+    size_t seg_start = 0;
+    size_t seg_col = 0;
+    auto flush = [&](size_t seg_end) {
+        if (seg_end <= seg_start) {
+            return;
+        }
+        seg_runs.clear();
+        for (const TextRun& run : runs) {
+            const size_t a = std::max<size_t>(run.start, seg_start);
+            const size_t b = std::min<size_t>(static_cast<size_t>(run.start) + run.length, seg_end);
+            if (a < b) {
+                seg_runs.push_back(TextRun{static_cast<uint32_t>(a - seg_start), static_cast<uint32_t>(b - a),
+                                           run.color, run.style});
+            }
+        }
+        r.draw_text_runs(text.substr(seg_start, seg_end - seg_start),
+                         Point{origin.x + static_cast<float>(seg_col) * cell_w, origin.y},
+                         seg_runs, FontRole::Code, fallback);
+    };
+
+    size_t col = 0;
+    for (size_t i = 0; i < text.size();) {
+        const size_t next = utf8_next_char(text, i);
+        size_t len = 0;
+        const char32_t cp = utf8_decode_at(text, i, &len);
+        if (i + len == next && codepoint_display_width(cp) == 2) {
+            flush(i);
+            seg_start = i;
+            seg_col = col;
+            flush(next);
+            col += 2;
+            seg_start = next;
+            seg_col = col;
+        } else {
+            ++col;
+        }
+        i = next;
+    }
+    flush(text.size());
 }
 
 std::string format_load_time(double ms) {
@@ -741,6 +819,11 @@ void EditorApp::render_editor_viewport(Renderer& r) {
     std::vector<TextRun> runs;
     runs.reserve(64);
     const int tab_size = std::max(1, doc.tab_size());
+    // If the CJK glyph advance already equals two code cells (true for CJK
+    // monospace fonts like Sarasa / Noto Sans Mono CJK), lines are drawn in one
+    // call; otherwise wide characters are snapped to the cell grid.
+    const float wide_glyph_w = r.measure_text("\xE4\xB8\xAD", FontRole::Code); // U+4E2D
+    const bool snap_wide_chars = std::fabs(wide_glyph_w - 2.0f * fm.char_advance) > 0.5f;
 
     for (size_t line = first_line; line < last_line; ++line) {
         const float y = layout_.code_viewport.y + kCodeTopPad + static_cast<float>(line) * line_h - tab->scroll_y;
@@ -786,7 +869,11 @@ void EditorApp::render_editor_viewport(Renderer& r) {
                     syntax_font_style(tok.kind)
                 });
             }
-            r.draw_text_runs(raw_line, origin, runs, FontRole::Code, t.syntax.plain);
+            if (snap_wide_chars && line_has_wide_chars(raw_line)) {
+                draw_runs_on_cell_grid(r, raw_line, origin, runs, fm.char_advance, t.syntax.plain);
+            } else {
+                r.draw_text_runs(raw_line, origin, runs, FontRole::Code, t.syntax.plain);
+            }
         } else {
             const ExpandedLine expanded = expand_line_tabs(raw_line, tab_size);
             for (const auto& tok : tokens) {
@@ -805,7 +892,11 @@ void EditorApp::render_editor_viewport(Renderer& r) {
                     });
                 }
             }
-            r.draw_text_runs(expanded.text, origin, runs, FontRole::Code, t.syntax.plain);
+            if (snap_wide_chars && line_has_wide_chars(expanded.text)) {
+                draw_runs_on_cell_grid(r, expanded.text, origin, runs, fm.char_advance, t.syntax.plain);
+            } else {
+                r.draw_text_runs(expanded.text, origin, runs, FontRole::Code, t.syntax.plain);
+            }
         }
     }
 

@@ -27,6 +27,7 @@ add_library(lotion_core STATIC
     src/core/document.cpp
     src/core/syntax.cpp
     src/core/search.cpp
+    src/core/encoding.cpp
 )
 
 target_include_directories(lotion_core PUBLIC
