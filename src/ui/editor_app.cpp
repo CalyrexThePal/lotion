@@ -631,9 +631,10 @@ bool EditorApp::save_active_tab_with_encoding(TextEncoding encoding) {
         return false;
     }
     const TextEncoding previous = tab->doc.encoding_id();
+    const bool previous_bom = tab->doc.utf16_bom();
     tab->doc.set_encoding(encoding);
     if (!save_active_tab(false)) {
-        tab->doc.set_encoding(previous);
+        tab->doc.set_encoding(previous, previous_bom);
         request_redraw();
         return false;
     }

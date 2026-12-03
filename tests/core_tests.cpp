@@ -512,6 +512,28 @@ void test_encoding_review_regressions() {
     CHECK(detect_encoding("\xC5ngstr\xF6m") == TextEncoding::UTF8);
     CHECK(round_trip("latin1.txt", "Gr\xFC\xDF" "e, M\xFCller\n", TextEncoding::UTF8));
 
+    // A failed "Save with Encoding" restores a BOM-less UTF-16 file's state
+    {
+        const fs::path p = dir / "utf16_restore.txt";
+        write_file_bytes(p, std::string(utf16_raw, sizeof(utf16_raw) - 1));
+        Document doc;
+        CHECK(doc.load_from_file(path_utf8(p)));
+        CHECK(!doc.utf16_bom());
+        const bool bom = doc.utf16_bom();
+        doc.set_encoding(TextEncoding::Big5);
+        doc.set_encoding(TextEncoding::UTF16LE, bom); // as EditorApp does after a failed save
+        CHECK(doc.save_to_file());
+        CHECK_EQ(read_file_bytes(p), std::string(utf16_raw, sizeof(utf16_raw) - 1));
+    }
+
+    // ... but GBK Chinese whose trail bytes are ASCII letters is not Latin-1:
+    // 說明, 學習, 歡迎光臨！ and code comments with a hanzi glued to identifiers
+    CHECK(detect_encoding("\xD5" "f\xC3\xF7") == TextEncoding::GB18030);
+    CHECK(detect_encoding("\x8CW\xC1\x95") == TextEncoding::GB18030);
+    CHECK(detect_encoding("\x9Ag\xD3\xAD\xB9\xE2\xC5R\xA3\xA1") == TextEncoding::GB18030);
+    CHECK(detect_encoding("int n = 0; // user\xB5\xC4name\x0Aint m = 1; // item\x94\xB5" "data\x0A") ==
+          TextEncoding::GB18030);
+
     // Short Big5 phrases: 會議記錄, 電腦軟體開發. (Some, like 備註 = B3C6 B5F9,
     // are common characters in both GB2312 and Big5 and stay a GB18030 tie;
     // "Reopen with Encoding: Big5" covers those.)

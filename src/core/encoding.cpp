@@ -420,25 +420,51 @@ DbcsStats big5_stats(std::string_view s) {
 }
 
 // Latin-1 / Windows-1252 text ("M\xFCller", "Gr\xFC\xDF" "e") parses as
-// GB18030, but its non-ASCII bytes come in short runs
-// (1-2 bytes) glued to ASCII letters. Chinese text has longer runs of high
-// bytes, usually next to spaces or punctuation. True if most runs look Latin.
+// GB18030. The bytes are walked in GB18030 character units, so a Chinese
+// character whose trail byte happens to be an ASCII letter ("\xD5" "f" = 說)
+// stays part of its run. A run of non-ASCII characters looks Latin when it is a
+// single two-byte code that is either
+//   - an accented letter (C0..FF) plus an ASCII-letter "trail", next to an
+//     ASCII letter (M\xFC|ller, \xC5n|gstr\xF6m|), or
+//   - two Latin-1 letters, the first lowercase-range (D8..FF), between ASCII
+//     letters (Gr\xFC\xDF|e).
+// Chinese text has longer runs, usually next to spaces or punctuation. True if
+// most runs look Latin.
 bool looks_like_latin1(std::string_view s) {
-    const auto is_high = [&](size_t i) { return static_cast<unsigned char>(s[i]) >= 0x80; };
+    const auto byte = [&](size_t i) { return static_cast<unsigned char>(s[i]); };
     const auto is_letter = [&](size_t i) {
-        const char c = s[i];
+        const unsigned char c = byte(i);
         return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
     };
+    const auto is_latin1_letter = [](unsigned char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7; };
     size_t runs = 0;
     size_t latin_runs = 0;
     for (size_t i = 0; i < s.size();) {
-        if (!is_high(i)) { ++i; continue; }
+        if (byte(i) < 0x80) { ++i; continue; }
         const size_t start = i;
-        while (i < s.size() && is_high(i)) ++i;
+        size_t codes = 0;
+        while (i < s.size() && byte(i) >= 0x80) { // one run of non-ASCII characters
+            const bool four = i + 3 < s.size() && byte(i + 1) >= 0x30 && byte(i + 1) <= 0x39;
+            i = std::min(s.size(), i + (four ? 4 : 2));
+            ++codes;
+        }
         ++runs;
+        if (codes != 1 || i - start != 2) {
+            continue;
+        }
         const bool letter_before = start > 0 && is_letter(start - 1);
         const bool letter_after = i < s.size() && is_letter(i);
-        if (i - start <= 2 && (letter_before || letter_after)) ++latin_runs;
+        const bool letter_trail = is_letter(start + 1);
+        const unsigned char lead = byte(start);
+        // Latin-1 accented letters are C0..FF, which excludes GBK's extension
+        // rows 81..BF where most traditional characters live. Mid-word accents
+        // are lowercase (DF..FF), which excludes GB2312's 3755 most frequent
+        // hanzi (leads B0..D7).
+        if ((letter_trail && is_latin1_letter(lead) && (letter_before || letter_after)) ||
+            (lead >= 0xD8 && is_latin1_letter(lead) && is_latin1_letter(byte(start + 1)) && letter_before &&
+             letter_after)) {
+            ++latin_runs;
+        }
     }
     return runs > 0 && latin_runs * 2 > runs;
 }

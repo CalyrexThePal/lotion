@@ -79,10 +79,13 @@ public:
     std::string_view encoding() const noexcept { return encoding_name(encoding_); }
     TextEncoding encoding_id() const noexcept { return encoding_; }
     // Encoding used by the next save_to_file() ("Save with Encoding").
-    void set_encoding(TextEncoding enc) noexcept {
+    // utf16_bom: whether a UTF-16 save writes a BOM (an explicit conversion
+    // does; pass utf16_bom() back to restore a BOM-less file's state).
+    void set_encoding(TextEncoding enc, bool utf16_bom = true) noexcept {
         encoding_ = enc;
-        utf16_bom_ = true; // an explicit UTF-16 conversion writes a BOM
+        utf16_bom_ = utf16_bom;
     }
+    bool utf16_bom() const noexcept { return utf16_bom_; }
     LineEnding line_ending() const noexcept { return buffer_.line_ending(); }
     void set_line_ending(LineEnding le) noexcept { buffer_.set_line_ending(le); }
     void convert_line_endings(LineEnding target);
