@@ -1,0 +1,105 @@
+name: CI
+
+# One trunk, every platform: each push and pull request builds and tests the
+# Windows, Linux and macOS backends from the same tree. Pushing a v* tag also
+# publishes a GitHub release with the per-OS builds attached.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (X11 + Cairo/Pango)
+            os: ubuntu-latest
+            artifact: lotion-linux-x86_64
+          - name: macOS (Cocoa + CoreText)
+            os: macos-latest
+            artifact: lotion-macos
+          - name: Windows (Win32 + Direct2D)
+            os: windows-latest
+            artifact: lotion-windows-x86_64
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libcairo2-dev libpango1.0-dev pkg-config ninja-build
+
+      - name: Build and test (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+          DESTDIR="$PWD/dist" cmake --install build --prefix /usr
+
+      - name: Build and test (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          ./scripts/build_macos.sh Release
+          ctest --test-dir build --output-on-failure
+          mkdir -p dist && cp -R build/Lotion.app dist/
+
+      - name: Build and test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/build_windows.ps1 -Config Release -RunTests
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item build/lotion.exe dist/
+
+      - name: Upload build
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: artifacts
+
+      - name: Package builds
+        run: |
+          mkdir -p release
+          for dir in artifacts/*/; do
+            name="$(basename "$dir")"
+            (cd "$dir" && zip -qry "$GITHUB_WORKSPACE/release/${name}-${GITHUB_REF_NAME}.zip" .)
+          done
+          ls -l release
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/*.zip \
+            --repo "$GITHUB_REPOSITORY" --title "Lotion $GITHUB_REF_NAME" --generate-notes

@@ -1,0 +1,73 @@
+name: UI previews
+
+# Regenerates the README screenshots (assets/screenshots/*.png) from a real
+# macOS build of Lotion.app. Run it by hand from the Actions tab.
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_previews:
+        description: Commit the regenerated assets/screenshots/*.png back to the selected branch
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    name: Capture macOS UI previews
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build Lotion.app
+        run: ./scripts/build_macos.sh Release
+
+      # Hosted runners boot at 1024x768, which would shrink the 1280x800 window.
+      - name: Switch the runner display to 1920x1080
+        continue-on-error: true
+        run: |
+          brew install displayplacer >/dev/null
+          screen_id="$(displayplacer list | awk '/^Persistent screen id:/ {print $4; exit}')"
+          displayplacer "id:${screen_id} res:1920x1080 hz:60 color_depth:7 enabled:true scaling:off origin:(0,0) degree:0" \
+            || echo "::warning::Could not switch display mode; previews may be clamped to the screen size."
+
+      - name: Capture UI previews
+        run: ./scripts/capture_macos_previews.sh build/Lotion.app "$RUNNER_TEMP/previews"
+
+      - name: Upload UI previews
+        uses: actions/upload-artifact@v5
+        with:
+          name: lotion-ui-previews
+          path: ${{ runner.temp }}/previews/*.png
+          if-no-files-found: error
+
+  commit:
+    name: Commit regenerated previews
+    if: inputs.commit_previews
+    needs: capture
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: lotion-ui-previews
+          path: assets/screenshots
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/screenshots
+          if git diff --cached --quiet; then
+            echo "UI previews unchanged."
+            exit 0
+          fi
+          git commit -m "docs(previews): regenerate UI previews" \
+                     -m "Captured from Lotion.app on a macOS runner by workflow run ${{ github.run_id }}."
+          git push origin "HEAD:${GITHUB_REF_NAME}"
