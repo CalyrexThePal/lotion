@@ -59,7 +59,7 @@ jobs:
         run: |
           ./scripts/build_macos.sh Release
           ctest --test-dir build --output-on-failure
-          mkdir -p dist && cp -R build/Lotion.app dist/
+          mkdir -p dist && cp -R build/Lotion.app dist/ && cp build/lotion-tui dist/
 
       - name: Build and test (Windows)
         if: runner.os == 'Windows'
@@ -68,6 +68,7 @@ jobs:
           ./scripts/build_windows.ps1 -Config Release -RunTests
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item build/lotion.exe dist/
+          Copy-Item build/lotion-tui.exe dist/
 
       # Artifact storage drops file permissions, so archive first to keep the
       # Linux binary and the Lotion.app executable runnable.

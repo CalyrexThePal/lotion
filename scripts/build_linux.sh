@@ -12,7 +12,7 @@ if command -v cmake >/dev/null 2>&1; then
     echo "[lotion] Configuring CMake (${CONFIG})..."
     cmake -S "${ROOT_DIR}" -B "${BUILD_DIR}" -DCMAKE_BUILD_TYPE="${CONFIG}"
     cmake --build "${BUILD_DIR}" -j"$(nproc 2>/dev/null || echo 4)"
-    echo "[lotion] Built ${BUILD_DIR}/lotion"
+    echo "[lotion] Built ${BUILD_DIR}/lotion and ${BUILD_DIR}/lotion-tui"
     exit 0
 fi
 
@@ -55,4 +55,16 @@ ${CXX} -std=c++20 ${OPT_FLAGS} -Wall -Wextra -Wpedantic \
     "${ROOT_DIR}/src/core/encoding.cpp" \
     -o "${BUILD_DIR}/lotion_core_tests"
 
-echo "[lotion] Built ${BUILD_DIR}/lotion and ${BUILD_DIR}/lotion_core_tests"
+# Terminal mode: needs only the core and the theme tables (no X11).
+CORE_SOURCES="${ROOT_DIR}/src/core/piece_table.cpp ${ROOT_DIR}/src/core/document.cpp ${ROOT_DIR}/src/core/syntax.cpp ${ROOT_DIR}/src/core/search.cpp ${ROOT_DIR}/src/core/encoding.cpp"
+TUI_SOURCES="${ROOT_DIR}/src/tui/input_parser.cpp ${ROOT_DIR}/src/tui/screen.cpp ${ROOT_DIR}/src/tui/tui_app.cpp ${ROOT_DIR}/src/tui/terminal_posix.cpp ${ROOT_DIR}/src/ui/theme.cpp"
+${CXX} -std=c++20 ${OPT_FLAGS} -Wall -Wextra -Wpedantic \
+    -I"${ROOT_DIR}/include" -I"${ROOT_DIR}/src/tui" \
+    "${ROOT_DIR}/src/tui/main.cpp" ${TUI_SOURCES} ${CORE_SOURCES} ${STRIP_FLAGS} \
+    -o "${BUILD_DIR}/lotion-tui"
+${CXX} -std=c++20 ${OPT_FLAGS} -Wall -Wextra -Wpedantic \
+    -I"${ROOT_DIR}/include" -I"${ROOT_DIR}/src/tui" \
+    "${ROOT_DIR}/tests/tui_tests.cpp" ${TUI_SOURCES} ${CORE_SOURCES} \
+    -o "${BUILD_DIR}/lotion_tui_tests"
+
+echo "[lotion] Built ${BUILD_DIR}/lotion, ${BUILD_DIR}/lotion-tui and the tests"
