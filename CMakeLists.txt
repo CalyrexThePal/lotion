@@ -12,8 +12,13 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(LOTION_BUILD_TESTS "Build Lotion core unit tests" ON)
+option(LOTION_TUI_ONLY "Build only the terminal mode (lotion-tui): no GUI, no X11/Cairo/Cocoa/Direct2D" OFF)
 
-if(APPLE)
+if(LOTION_TUI_ONLY)
+    message(STATUS "Lotion: LOTION_TUI_ONLY=ON, building lotion-tui only (no GUI)")
+endif()
+
+if(APPLE AND NOT LOTION_TUI_ONLY)
     enable_language(OBJCXX)
     set(CMAKE_OBJCXX_STANDARD 20)
     set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
@@ -43,11 +48,19 @@ endif()
 # ---------------------------------------------------------------------------
 # UI & Tokyo Night Theme Library
 # ---------------------------------------------------------------------------
-add_library(lotion_ui STATIC
-    src/ui/theme.cpp
-    src/ui/components.cpp
-    src/ui/editor_app.cpp
-)
+# In TUI-only builds just the theme tables are compiled: the terminal mode
+# needs nothing else from this library.
+if(LOTION_TUI_ONLY)
+    add_library(lotion_ui STATIC
+        src/ui/theme.cpp
+    )
+else()
+    add_library(lotion_ui STATIC
+        src/ui/theme.cpp
+        src/ui/components.cpp
+        src/ui/editor_app.cpp
+    )
+endif()
 
 target_link_libraries(lotion_ui PUBLIC lotion_core)
 
@@ -58,9 +71,11 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
-# Platform-Specific Native Application Target
+# Platform-Specific Native Application Target (skipped with LOTION_TUI_ONLY)
 # ---------------------------------------------------------------------------
-if(WIN32)
+if(LOTION_TUI_ONLY)
+    # No GUI target: lotion-tui below is the only program.
+elseif(WIN32)
     enable_language(RC)
     set(LOTION_PLATFORM_SOURCES
         src/platform/windows/win32_renderer.cpp
@@ -229,6 +244,7 @@ if(MINGW)
 endif()
 
 if(UNIX AND NOT APPLE)
+    include(GNUInstallDirs)
     install(TARGETS lotion-tui RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 endif()
 

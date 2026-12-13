@@ -79,7 +79,7 @@ On macOS, `⌘` (Command) is the primary modifier (`⌘⇧P`, `⌘P`, …); `Ctr
 
 ## Terminal mode (`lotion-tui`)
 
-`lotion-tui` is a separate console program, built on every OS from the same core. It needs no X11, Cairo or Cocoa, so it runs over SSH and on headless machines. It aims between nano and vim: there are no modes, so you can type straight away, but you still get multiple buffers, the 51-language highlighter, multi-cursor editing, regex find/replace, a fuzzy file picker and a command palette.
+`lotion-tui` is a separate console program, built on every OS from the same core. It needs no X11, Cairo or Cocoa, so it runs over SSH and on headless machines, and you can build it on its own with `-DLOTION_TUI_ONLY=ON` (see [Terminal mode only](#terminal-mode-only)). It aims between nano and vim: there are no modes, so you can type straight away, but you still get multiple buffers, the 51-language highlighter, multi-cursor editing, regex find/replace, a fuzzy file picker and a command palette.
 
 ```text
 lotion-tui [--theme night|storm|moon] [--encoding <name>] [+LINE] [files...]
@@ -112,6 +112,8 @@ A path that does not exist opens as a new file, created on save. Encodings are d
 **Terminals.** Any xterm-compatible terminal works: Windows Terminal, conhost on Windows 10+, GNOME Terminal, Konsole, iTerm2, kitty, WezTerm, Alacritty and tmux. 24-bit color is used when `COLORTERM=truecolor` is set (and always on Windows); otherwise the nearest 256-color palette entry is used. Some terminals keep `Alt+click` or `Ctrl+click` for themselves; the other one usually still works.
 
 ## Building
+
+To build just the terminal mode, see [Terminal mode only](#terminal-mode-only) below.
 
 ### Windows
 
@@ -169,6 +171,34 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
+
+### Terminal mode only
+
+To build only `lotion-tui` (and the unit tests), with no GUI, turn on `LOTION_TUI_ONLY`. This skips the Win32/Direct2D, X11/Cairo/Pango and Cocoa backends, so you need nothing but a C++20 compiler: no `libx11-dev`, `libcairo2-dev`, `libpango1.0-dev` or `pkg-config` on Linux. It suits servers, containers and other headless machines.
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLOTION_TUI_ONLY=ON
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+The build scripts take the same option, with or without CMake installed:
+
+```bash
+./scripts/build_linux.sh Release --tui-only
+./scripts/build_macos.sh Release --tui-only
+```
+
+```powershell
+.\scripts\build_windows.ps1 -Config Release -TuiOnly -RunTests
+```
+
+On Linux, `sudo cmake --install build` then installs only `lotion-tui`.
+
+| CMake option | Default | Effect |
+|---|---|---|
+| `LOTION_TUI_ONLY` | `OFF` | Build only `lotion-tui`; skip the GUI app and its OS dependencies |
+| `LOTION_BUILD_TESTS` | `ON` | Build the core and terminal-mode unit tests |
 
 ## CLI Options
 

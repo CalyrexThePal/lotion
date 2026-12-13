@@ -3,7 +3,8 @@ param(
     [string]$Config = "Release",
     [switch]$RunTests,
     [switch]$DirectGpp,
-    [switch]$Clean
+    [switch]$Clean,
+    [switch]$TuiOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -42,10 +43,11 @@ if (-not $DirectGpp -and $cmake) {
     }
 
     Write-Host "[lotion] Configuring CMake ($Config)..." -ForegroundColor Cyan
-    & $cmake.Source -S $RepoRoot -B $BuildDir @genArgs "-DCMAKE_BUILD_TYPE=$Config"
+    & $cmake.Source -S $RepoRoot -B $BuildDir @genArgs "-DCMAKE_BUILD_TYPE=$Config" "-DLOTION_TUI_ONLY=$(if ($TuiOnly) { 'ON' } else { 'OFF' })"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    Write-Host "[lotion] Building lotion, lotion-tui and the tests..." -ForegroundColor Cyan
+    $what = if ($TuiOnly) { "lotion-tui and the tests" } else { "lotion, lotion-tui and the tests" }
+    Write-Host "[lotion] Building $what..." -ForegroundColor Cyan
     & $cmake.Source --build $BuildDir --config $Config --parallel
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -71,10 +73,6 @@ if (-not $DirectGpp -and $cmake) {
     $optFlags = if ($Config -eq "Release") { @("-O2", "-DNDEBUG") } else { @("-Og", "-g") }
     $stripFlags = if ($Config -eq "Release") { @("-s") } else { @() }
 
-    $resObj = Join-Path $BuildDir "lotion_res.o"
-    & windres -I "$RepoRoot\src\platform\windows" "$RepoRoot\src\platform\windows\lotion.rc" -O coff -o $resObj
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
     $coreSources = @(
         "$RepoRoot\src\core\piece_table.cpp",
         "$RepoRoot\src\core\document.cpp",
@@ -82,24 +80,31 @@ if (-not $DirectGpp -and $cmake) {
         "$RepoRoot\src\core\search.cpp",
         "$RepoRoot\src\core\encoding.cpp"
     )
-    $uiSources = @(
-        "$RepoRoot\src\ui\theme.cpp",
-        "$RepoRoot\src\ui\components.cpp",
-        "$RepoRoot\src\ui\editor_app.cpp"
-    )
-    $winSources = @(
-        "$RepoRoot\src\platform\windows\win32_renderer.cpp",
-        "$RepoRoot\src\platform\windows\win32_platform.cpp"
-    )
 
     $exe = Join-Path $BuildDir "lotion.exe"
-    & $gpp.Source -std=c++20 @optFlags -Wall -Wextra -ffunction-sections -fdata-sections `
-        "-I$RepoRoot\include" "-I$RepoRoot\src\platform\windows" `
-        "$RepoRoot\src\main.cpp" @coreSources @uiSources @winSources $resObj `
-        -mwindows -static -static-libgcc -static-libstdc++ "-Wl,--gc-sections" $stripFlags `
-        -ld2d1 -ldwrite -ldwmapi -lcomdlg32 -lole32 -luuid -lshell32 -lgdi32 -luser32 `
-        -o $exe
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if (-not $TuiOnly) {
+        $uiSources = @(
+            "$RepoRoot\src\ui\theme.cpp",
+            "$RepoRoot\src\ui\components.cpp",
+            "$RepoRoot\src\ui\editor_app.cpp"
+        )
+        $winSources = @(
+            "$RepoRoot\src\platform\windows\win32_renderer.cpp",
+            "$RepoRoot\src\platform\windows\win32_platform.cpp"
+        )
+
+        $resObj = Join-Path $BuildDir "lotion_res.o"
+        & windres -I "$RepoRoot\src\platform\windows" "$RepoRoot\src\platform\windows\lotion.rc" -O coff -o $resObj
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        & $gpp.Source -std=c++20 @optFlags -Wall -Wextra -ffunction-sections -fdata-sections `
+            "-I$RepoRoot\include" "-I$RepoRoot\src\platform\windows" `
+            "$RepoRoot\src\main.cpp" @coreSources @uiSources @winSources $resObj `
+            -mwindows -static -static-libgcc -static-libstdc++ "-Wl,--gc-sections" $stripFlags `
+            -ld2d1 -ldwrite -ldwmapi -lcomdlg32 -lole32 -luuid -lshell32 -lgdi32 -luser32 `
+            -o $exe
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
 
     $testsExe = Join-Path $BuildDir "lotion_core_tests.exe"
     & $gpp.Source -std=c++20 @optFlags -Wall -Wextra -Wpedantic `
@@ -133,7 +138,7 @@ if (-not $DirectGpp -and $cmake) {
     exit 1
 }
 
-if (Test-Path $exe) {
+if (-not $TuiOnly -and (Test-Path $exe)) {
     $sizeKb = [math]::Round((Get-Item $exe).Length / 1KB, 1)
     Write-Host "[lotion] Built $exe ($sizeKb KB)" -ForegroundColor Green
 }
