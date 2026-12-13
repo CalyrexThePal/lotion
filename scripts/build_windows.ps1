@@ -45,7 +45,7 @@ if (-not $DirectGpp -and $cmake) {
     & $cmake.Source -S $RepoRoot -B $BuildDir @genArgs "-DCMAKE_BUILD_TYPE=$Config"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    Write-Host "[lotion] Building lotion and lotion_core_tests..." -ForegroundColor Cyan
+    Write-Host "[lotion] Building lotion, lotion-tui and the tests..." -ForegroundColor Cyan
     & $cmake.Source --build $BuildDir --config $Config --parallel
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -56,6 +56,14 @@ if (-not $DirectGpp -and $cmake) {
     $testsExe = Join-Path $BuildDir "lotion_core_tests.exe"
     if (-not (Test-Path $testsExe)) {
         $testsExe = Join-Path $BuildDir "$Config\lotion_core_tests.exe"
+    }
+    $tuiExe = Join-Path $BuildDir "lotion-tui.exe"
+    if (-not (Test-Path $tuiExe)) {
+        $tuiExe = Join-Path $BuildDir "$Config\lotion-tui.exe"
+    }
+    $tuiTestsExe = Join-Path $BuildDir "lotion_tui_tests.exe"
+    if (-not (Test-Path $tuiTestsExe)) {
+        $tuiTestsExe = Join-Path $BuildDir "$Config\lotion_tui_tests.exe"
     }
 } elseif ($gpp) {
     Write-Host "[lotion] Building directly with g++ ($Config)..." -ForegroundColor Cyan
@@ -88,7 +96,7 @@ if (-not $DirectGpp -and $cmake) {
     & $gpp.Source -std=c++20 @optFlags -Wall -Wextra -ffunction-sections -fdata-sections `
         "-I$RepoRoot\include" "-I$RepoRoot\src\platform\windows" `
         "$RepoRoot\src\main.cpp" @coreSources @uiSources @winSources $resObj `
-        -mwindows -static -static-libgcc -static-libstdc++ "-Wl,--gc-sections" @stripFlags `
+        -mwindows -static -static-libgcc -static-libstdc++ "-Wl,--gc-sections" $stripFlags `
         -ld2d1 -ldwrite -ldwmapi -lcomdlg32 -lole32 -luuid -lshell32 -lgdi32 -luser32 `
         -o $exe
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -97,6 +105,28 @@ if (-not $DirectGpp -and $cmake) {
     & $gpp.Source -std=c++20 @optFlags -Wall -Wextra -Wpedantic `
         "-I$RepoRoot\include" "$RepoRoot\tests\core_tests.cpp" @coreSources `
         -static -static-libgcc -static-libstdc++ -o $testsExe
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    # Terminal mode: a console program that needs only the core and the theme tables.
+    $tuiSources = @(
+        "$RepoRoot\src\tui\input_parser.cpp",
+        "$RepoRoot\src\tui\screen.cpp",
+        "$RepoRoot\src\tui\tui_app.cpp",
+        "$RepoRoot\src\tui\terminal_win32.cpp",
+        "$RepoRoot\src\ui\theme.cpp"
+    )
+    $tuiExe = Join-Path $BuildDir "lotion-tui.exe"
+    & $gpp.Source -std=c++20 @optFlags -Wall -Wextra -Wpedantic `
+        "-I$RepoRoot\include" "-I$RepoRoot\src\tui" `
+        "$RepoRoot\src\tui\main.cpp" @tuiSources @coreSources `
+        -static -static-libgcc -static-libstdc++ $stripFlags -lshell32 -luser32 -o $tuiExe
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    $tuiTestsExe = Join-Path $BuildDir "lotion_tui_tests.exe"
+    & $gpp.Source -std=c++20 @optFlags -Wall -Wextra -Wpedantic `
+        "-I$RepoRoot\include" "-I$RepoRoot\src\tui" `
+        "$RepoRoot\tests\tui_tests.cpp" @tuiSources @coreSources `
+        -static -static-libgcc -static-libstdc++ -lshell32 -luser32 -o $tuiTestsExe
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } else {
     Write-Error "No C++20 compiler found. Install WinLibs MinGW-w64 (winget install BrechtSanders.WinLibs.POSIX.UCRT) or Visual Studio Build Tools."
@@ -108,8 +138,19 @@ if (Test-Path $exe) {
     Write-Host "[lotion] Built $exe ($sizeKb KB)" -ForegroundColor Green
 }
 
+if (Test-Path $tuiExe) {
+    $sizeKb = [math]::Round((Get-Item $tuiExe).Length / 1KB, 1)
+    Write-Host "[lotion] Built $tuiExe ($sizeKb KB)" -ForegroundColor Green
+}
+
 if ($RunTests -and (Test-Path $testsExe)) {
     Write-Host "[lotion] Running core unit tests..." -ForegroundColor Cyan
     & $testsExe
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+
+if ($RunTests -and (Test-Path $tuiTestsExe)) {
+    Write-Host "[lotion] Running terminal-mode tests..." -ForegroundColor Cyan
+    & $tuiTestsExe
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }

@@ -195,6 +195,44 @@ elseif(UNIX)
 endif()
 
 # ---------------------------------------------------------------------------
+# Terminal mode: lotion-tui (every OS; a console program with no GUI deps)
+# ---------------------------------------------------------------------------
+add_library(lotion_tui_lib STATIC
+    src/tui/input_parser.cpp
+    src/tui/screen.cpp
+    src/tui/tui_app.cpp
+    src/tui/terminal_posix.cpp
+    src/tui/terminal_win32.cpp
+)
+
+# lotion_ui is linked only for the theme tables (src/ui/theme.cpp); the
+# linker pulls nothing else from it, so no windowing code ends up here.
+target_link_libraries(lotion_tui_lib PUBLIC lotion_ui)
+target_include_directories(lotion_tui_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/tui")
+
+add_executable(lotion-tui src/tui/main.cpp)
+target_link_libraries(lotion-tui PRIVATE lotion_tui_lib)
+if(WIN32)
+    target_link_libraries(lotion-tui PRIVATE shell32 user32)
+endif()
+
+foreach(_tui_target lotion_tui_lib lotion-tui)
+    if(MSVC)
+        target_compile_options(${_tui_target} PRIVATE /W4 /utf-8 /permissive-)
+    else()
+        target_compile_options(${_tui_target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endforeach()
+
+if(MINGW)
+    target_link_options(lotion-tui PRIVATE -static -static-libgcc -static-libstdc++ $<$<CONFIG:Release>:-s>)
+endif()
+
+if(UNIX AND NOT APPLE)
+    install(TARGETS lotion-tui RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+endif()
+
+# ---------------------------------------------------------------------------
 # Unit Tests (Core Engine)
 # ---------------------------------------------------------------------------
 if(LOTION_BUILD_TESTS)
@@ -210,4 +248,16 @@ if(LOTION_BUILD_TESTS)
         endif()
     endif()
     add_test(NAME lotion_core_tests COMMAND lotion_core_tests)
+
+    add_executable(lotion_tui_tests tests/tui_tests.cpp)
+    target_link_libraries(lotion_tui_tests PRIVATE lotion_tui_lib)
+    if(MSVC)
+        target_compile_options(lotion_tui_tests PRIVATE /W4 /utf-8 /permissive-)
+    else()
+        target_compile_options(lotion_tui_tests PRIVATE -Wall -Wextra -Wpedantic)
+        if(MINGW)
+            target_link_options(lotion_tui_tests PRIVATE -static -static-libgcc -static-libstdc++)
+        endif()
+    endif()
+    add_test(NAME lotion_tui_tests COMMAND lotion_tui_tests)
 endif()
