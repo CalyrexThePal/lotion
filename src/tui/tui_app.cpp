@@ -1816,6 +1816,9 @@ void TuiApp::draw_editor() {
 
     for (int r = 0; r < edit_h_; ++r) {
         const int y = edit_top_ + r;
+        // On a terminal under 4 rows the layout keeps one editor row that
+        // falls below the screen; draw nothing there.
+        if (y >= screen_.height()) break;
         const size_t line = b.top_line + static_cast<size_t>(r);
         const bool is_caret_line = line == caret.line;
         const uint32_t line_bg = is_caret_line ? active_bg : bg;
@@ -1972,9 +1975,10 @@ void TuiApp::draw_editor() {
                 const int row = static_cast<int>(static_cast<double>(mm.line) / static_cast<double>(lc) * edit_h_);
                 if (row == last_row) continue;
                 last_row = row;
-                Style ts = screen_.cell(scrollbar_x_, edit_top_ + std::min(row, edit_h_ - 1)).style;
-                screen_.put(scrollbar_x_, edit_top_ + std::min(row, edit_h_ - 1), U'▬',
-                            Style{rgb(ui.accent_orange), ts.bg});
+                const int sy = edit_top_ + std::min(row, edit_h_ - 1);
+                if (sy >= screen_.height()) continue;
+                const Style ts = screen_.cell(scrollbar_x_, sy).style;
+                screen_.put(scrollbar_x_, sy, U'▬', Style{rgb(ui.accent_orange), ts.bg});
             }
         }
     }

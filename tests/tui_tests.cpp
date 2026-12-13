@@ -560,6 +560,43 @@ void test_open_file_picker() {
     CHECK_EQ(read_file((tmp.path / "zzz_new.txt").string()), std::string("ok"));
 }
 
+void test_tiny_terminal_and_bounds() {
+    // Review finding: on a 1-row terminal the editor row lies below the
+    // screen, and the scrollbar marks read past the cell array.
+    TempDir tmp;
+    FakeTerminal term;
+    std::string big;
+    for (int i = 0; i < 300; ++i) big += "needle line " + std::to_string(i) + "\n";
+    const std::string f = tmp.file("big.txt", big);
+    auto app = make_app(term, {f});
+    send(*app, ctrl(U'f'));
+    type(*app, "needle");
+    send(*app, key(Key::Escape));
+    // Several cursors on the visible line, so secondary carets are drawn.
+    send(*app, ctrl(U'd'));
+    send(*app, ctrl(U'd'));
+    for (int h = 1; h <= 4; ++h) {
+        for (int w : {1, 2, 10, 80}) {
+            send(*app, Event::make_resize(w, h));
+            CHECK_EQ(app->screen().height(), h);
+            CHECK_EQ(app->screen().width(), w);
+            send(*app, wheel(true, 0, 0));
+            send(*app, press(w - 1, h - 1));
+            send(*app, release(w - 1, h - 1));
+        }
+    }
+    const Cell& outside = app->screen().cell(500, 500);
+    CHECK(outside.ch == U' ');
+    CHECK(app->screen().cell(-1, -1).ch == U' ');
+
+    // Review finding: digit runs in escape sequences overflowed an int.
+    InputParser p;
+    std::vector<Event> ev;
+    p.feed("\x1b[99999999999999999999u\x1b[<99999999999999;99999999999;9999999999M\x1b[A", ev);
+    CHECK(!ev.empty());
+    CHECK(ev.back().key.key == Key::Up);
+}
+
 } // namespace
 
 int main() {
@@ -579,6 +616,7 @@ int main() {
     run_test("Clipboard, line operations, bracketed paste", test_clipboard_and_lines);
     run_test("Go to line and resize", test_goto_line_and_resize);
     run_test("Open file picker and new files", test_open_file_picker);
+    run_test("Tiny terminals, screen bounds, huge escape numbers", test_tiny_terminal_and_bounds);
     std::cout << "=== Summary: " << (g_tests_run - g_tests_failed) << "/" << g_tests_run << " passed ===\n";
     return g_tests_failed == 0 ? 0 : 1;
 }

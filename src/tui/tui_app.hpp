@@ -241,7 +241,6 @@ private:
     size_t drag_anchor_start_ = 0;
     size_t drag_anchor_end_ = 0;
     int drag_unit_ = 1; // 1 char, 2 word, 3 line
-    bool drag_add_cursor_ = false;
     int last_mouse_x_ = 0, last_mouse_y_ = 0;
     int click_count_ = 0;
     int last_click_x_ = -1, last_click_y_ = -1;

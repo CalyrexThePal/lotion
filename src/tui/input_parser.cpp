@@ -46,7 +46,7 @@ std::vector<int> split_params(std::string_view s) {
     bool any = false;
     for (char c : s) {
         if (c >= '0' && c <= '9') {
-            cur = cur * 10 + (c - '0');
+            if (cur < 100000000) cur = cur * 10 + (c - '0'); // cap: no overflow on junk input
             any = true;
         } else if (c == ';' || c == ':') {
             out.push_back(any ? cur : -1);

@@ -98,6 +98,12 @@ void Screen::set_bg(int x, int y, uint32_t bg) {
     at(x, y)->style.bg = bg;
 }
 
+const Cell& Screen::cell(int x, int y) const {
+    static const Cell kBlank{};
+    if (x < 0 || y < 0 || x >= width_ || y >= height_) return kBlank;
+    return back_[static_cast<size_t>(y * width_ + x)];
+}
+
 std::string Screen::row_text(int y) const {
     std::string out;
     for (int x = 0; x < width_; ++x) {

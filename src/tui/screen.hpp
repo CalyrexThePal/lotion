@@ -54,7 +54,9 @@ public:
     void set_cursor(int x, int y) { cursor_x_ = x; cursor_y_ = y; }
     void hide_cursor() { cursor_x_ = -1; cursor_y_ = -1; }
 
-    const Cell& cell(int x, int y) const { return back_[static_cast<size_t>(y * width_ + x)]; }
+    // Out-of-range coordinates return a blank cell (the grid can be smaller
+    // than the layout on a tiny terminal).
+    const Cell& cell(int x, int y) const;
     std::string row_text(int y) const; // for tests and debugging
     int cursor_x() const noexcept { return cursor_x_; }
     int cursor_y() const noexcept { return cursor_y_; }
